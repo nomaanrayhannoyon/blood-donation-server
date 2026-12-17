@@ -5,11 +5,16 @@ import { UserModel } from "./user.model.js";
 import type {
   IUser,
   ListUsersResult,
+  PublicDonor,
   PublicUser,
   UserRole,
   UserStatus,
 } from "./user.types.js";
-import type { ListUsersQuery, UpdateProfileInput } from "./user.validation.js";
+import type {
+  ListDonorsQuery,
+  ListUsersQuery,
+  UpdateProfileInput,
+} from "./user.validation.js";
 
 export function toPublicUser(user: IUser): PublicUser {
   return {
@@ -37,6 +42,39 @@ export async function findById(id: string): Promise<IUser | null> {
 /** Internal lookup for future Better Auth hooks — never exposed as an endpoint. */
 export async function findByEmail(email: string): Promise<IUser | null> {
   return UserModel.findOne({ email: email.trim().toLowerCase() });
+}
+
+export async function listDonors(
+  query: ListDonorsQuery
+): Promise<{ items: PublicDonor[]; total: number; page: number; limit: number }> {
+  const filter: QueryFilter<IUser> = { role: "donor", status: "active" };
+  if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
+  if (query.district) filter.district = query.district;
+  if (query.upazila) filter.upazila = query.upazila;
+
+  const [donors, total] = await Promise.all([
+    UserModel.find(filter)
+      .select("name image bloodGroup district upazila phone")
+      .sort({ name: 1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit),
+    UserModel.countDocuments(filter),
+  ]);
+
+  return {
+    items: donors.map((donor) => ({
+      id: donor._id.toHexString(),
+      name: donor.name,
+      image: donor.image ?? null,
+      bloodGroup: donor.bloodGroup ?? null,
+      district: donor.district ?? null,
+      upazila: donor.upazila ?? null,
+      phone: donor.phone ?? null,
+    })),
+    total,
+    page: query.page,
+    limit: query.limit,
+  };
 }
 
 export async function listUsers(query: ListUsersQuery): Promise<ListUsersResult> {

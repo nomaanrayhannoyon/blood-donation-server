@@ -4,6 +4,7 @@ import { ApiError } from "../../utils/api-error.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import * as userService from "./user.service.js";
 import {
+  listDonorsQuerySchema,
   listUsersQuerySchema,
   setRoleSchema,
   setStatusSchema,
@@ -25,6 +26,11 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
     input
   );
   res.status(200).json({ success: true, data });
+});
+
+export const listDonors = asyncHandler(async (req: Request, res: Response) => {
+  const query = listDonorsQuerySchema.parse(req.query);
+  res.status(200).json({ success: true, data: await userService.listDonors(query) });
 });
 
 export const getUser = asyncHandler(async (req: Request, res: Response) => {

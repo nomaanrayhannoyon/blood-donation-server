@@ -87,9 +87,18 @@ export const updateProfileSchema = z.preprocess((input) => {
     }
   }));
 
+export const listDonorsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  bloodGroup: z.enum(BLOOD_GROUPS).optional(),
+  district: z.string().trim().min(1).optional(),
+  upazila: z.string().trim().min(1).optional(),
+});
+
 export const setRoleSchema = z.object({ role: z.enum(USER_ROLES) });
 export const setStatusSchema = z.object({ status: z.enum(USER_STATUSES) });
 
+export type ListDonorsQuery = z.infer<typeof listDonorsQuerySchema>;
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type SetRoleInput = z.infer<typeof setRoleSchema>;

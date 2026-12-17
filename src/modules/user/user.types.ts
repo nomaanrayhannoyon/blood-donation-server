@@ -46,6 +46,17 @@ export interface PublicUser {
   updatedAt: Date;
 }
 
+/** Contact-safe donor used by the public-facing donor search. */
+export interface PublicDonor {
+  id: string;
+  name: string;
+  image: string | null;
+  bloodGroup: BloodGroup | null;
+  district: string | null;
+  upazila: string | null;
+  phone: string | null;
+}
+
 export interface ListUsersResult {
   items: PublicUser[];
   total: number;
