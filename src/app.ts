@@ -1,0 +1,41 @@
+import cors from "cors";
+import express from "express";
+import { toNodeHandler } from "better-auth/node";
+
+import { getAuth } from "./config/auth.js";
+import { env } from "./config/env.js";
+import authRoutes from "./modules/auth/auth.routes.js";
+import { errorHandler } from "./middleware/error-handler.js";
+import { notFound } from "./middleware/not-found.js";
+import { requestLogger } from "./middleware/request-logger.js";
+import routes from "./routes/index.js";
+
+export function createApp() {
+  const app = express();
+
+  app.disable("x-powered-by");
+  app.use(
+    cors({
+      origin: env.CLIENT_URL,
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+    })
+  );
+
+  // Own endpoints first: Better Auth's catch-all must not swallow /token or /me.
+  app.use("/api/auth", authRoutes);
+  // Better Auth handles /sign-up/email, /sign-in/email, /sign-out, /get-session, etc.
+  // Mount before express.json() because it consumes the raw request stream.
+  app.all("/api/auth/*splat", toNodeHandler(getAuth()));
+
+  app.use(express.json({ limit: "1mb" }));
+  app.use(requestLogger);
+
+  app.use("/api", routes);
+
+  app.use(notFound);
+  app.use(errorHandler);
+
+  return app;
+}
