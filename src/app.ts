@@ -30,6 +30,7 @@ export function createApp() {
   app.all("/api/auth/*splat", toNodeHandler(getAuth()));
 
   app.use(express.json({ limit: "1mb" }));
+  app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
 
   app.use("/api", routes);
