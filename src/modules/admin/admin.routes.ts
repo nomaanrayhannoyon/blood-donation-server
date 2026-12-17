@@ -1,10 +1,11 @@
 import { Router } from "express";
 
-import { requireRole } from "../../middleware/authenticate.js";
+import { authenticate, requireRole } from "../../middleware/authenticate.js";
 import { listUsers, stats, updateRole, updateStatus } from "./admin.controller.js";
 
 const router = Router();
 
+router.use(authenticate);
 router.use(requireRole("admin"));
 
 router.get("/stats", stats);
