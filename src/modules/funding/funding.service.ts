@@ -136,7 +136,7 @@ export async function createCheckout(
       "line_items[0][price_data][product_data][name]": "VitalDrop Donation",
       "line_items[0][price_data][unit_amount]": String(Math.round(input.amount * 100)),
       "line_items[0][quantity]": "1",
-      success_url: successUrl,
+      success_url: `${env.CLIENT_URL}/dashboard/funding?status=success&transaction_id=${transactionId}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: cancelUrl,
       "metadata[transactionId]": transactionId,
     });
