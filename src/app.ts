@@ -8,12 +8,14 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFound } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
+import { securityHeaders } from "./middleware/security-headers.js";
 import routes from "./routes/index.js";
 
 export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(
     cors({
       origin: env.CLIENT_URL,
