@@ -35,6 +35,14 @@ export const createRequest = asyncHandler(
   }
 );
 
+export const listAll = asyncHandler(async (req: Request, res: Response) => {
+  const query = listDonationRequestsQuerySchema.parse(req.query);
+  res.status(200).json({
+    success: true,
+    data: await donationService.listAllRequests(query),
+  });
+});
+
 export const getRequest = asyncHandler(async (req: Request, res: Response) => {
   const { id } = donationIdParamSchema.parse(req.params);
   const request = await donationService.findRequestById(id);

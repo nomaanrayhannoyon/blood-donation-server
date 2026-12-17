@@ -106,6 +106,30 @@ export async function listPublicRequests(
   };
 }
 
+export async function listAllRequests(
+  query: ListDonationRequestsQuery
+): Promise<DonationListResult> {
+  const filter: QueryFilter<IDonationRequest> = {};
+  if (query.status) filter.status = query.status;
+  if (query.district) filter.district = query.district;
+  if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
+
+  const [requests, total] = await Promise.all([
+    DonationRequestModel.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit),
+    DonationRequestModel.countDocuments(filter),
+  ]);
+
+  return {
+    items: requests.map(toPublicRequest),
+    total,
+    page: query.page,
+    limit: query.limit,
+  };
+}
+
 export async function findRequestById(
   id: string
 ): Promise<IDonationRequest | null> {

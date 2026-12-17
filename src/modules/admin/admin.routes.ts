@@ -1,0 +1,15 @@
+import { Router } from "express";
+
+import { requireRole } from "../../middleware/authenticate.js";
+import { listUsers, stats, updateRole, updateStatus } from "./admin.controller.js";
+
+const router = Router();
+
+router.use(requireRole("admin"));
+
+router.get("/stats", stats);
+router.get("/users", listUsers);
+router.patch("/users/:id/role", updateRole);
+router.patch("/users/:id/status", updateStatus);
+
+export default router;

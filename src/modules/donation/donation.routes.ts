@@ -6,6 +6,7 @@ import {
   deleteMine,
   donate,
   getRequest,
+  listAll,
   listMine,
   listPublic,
   manageStatus,
@@ -26,6 +27,9 @@ router.delete("/mine/:id", deleteMine);
 
 // Donating claims a pending request; only donors may do this.
 router.post("/:id/donate", requireRole("donor"), donate);
+
+// Volunteers and admins can view/filter every request; only status is manageable.
+router.get("/all", requireRole("admin", "volunteer"), listAll);
 
 // Status management of any request is reserved for admin/volunteer roles.
 router.patch("/:id/status", requireRole("admin", "volunteer"), manageStatus);
