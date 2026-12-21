@@ -29,9 +29,10 @@ export function createApp() {
   // Own endpoints first: Better Auth's catch-all must not swallow /token or /me.
   app.use("/api/auth", rateLimits.auth);
   app.use("/api/auth", authRoutes);
-  // Better Auth handles /sign-up/email, /sign-in/email, /sign-out, /get-session, etc.
-  // Mount before express.json() because it consumes the raw request stream.
-  app.all("/api/auth/*splat", toNodeHandler(getAuth()));
+  // Better Auth handles /sign-up/email, /sign-in/email, /sign-out, /get-session,
+  // and /google/callback. Express 5 requires a named wildcard; `/*splat` matches
+  // nested sub-routes while `/*` throws a path-to-regexp error at startup.
+  app.all("/api/auth/*", toNodeHandler(getAuth()));
 
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true }));

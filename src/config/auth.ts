@@ -49,14 +49,15 @@ export function getAuth(): ReturnType<typeof betterAuth> {
       updateAge: 60 * 60 * 24,
       cookieCache: { enabled: true, maxAge: 5 * 60 },
     },
-    // Google OAuth configuration
-    // Requires: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in environment
-    // Set these in your .env file or server environment configuration.
-    // Get values from Google Cloud Console > APIs & Services > Credentials.
-    google: {
-      clientId: env.GOOGLE_CLIENT_ID,
-      clientSecret: env.GOOGLE_CLIENT_SECRET,
-    },
+    // Google OAuth is enabled only when both credentials are configured.
+    ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: env.GOOGLE_CLIENT_ID,
+            clientSecret: env.GOOGLE_CLIENT_SECRET,
+          },
+        }
+      : {}),
     advanced: {
       useSecureCookies: isProduction,
       cookiePrefix: "vitaldrop",
