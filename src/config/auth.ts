@@ -10,11 +10,12 @@ import { userAdditionalFields } from "../modules/user/user.auth-fields.js";
 import { UserModel } from "../modules/user/user.model.js";
 import { logger } from "../utils/logger.js";
 import { env, isProduction } from "./env.js";
+import type { BetterAuthOptions } from "better-auth";
 
 type MongoDBDatabase = NonNullable<typeof mongoose.connection.db>;
 
-function buildAuth(db: MongoDBDatabase) {
-  return betterAuth({
+function buildAuth(db: MongoDBDatabase): BetterAuthOptions {
+  return {
     appName: "VitalDrop",
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -25,7 +26,7 @@ function buildAuth(db: MongoDBDatabase) {
       enabled: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
-      autoSignIn: true,
+      autoSignIn: false,
     },
     user: {
       additionalFields: userAdditionalFields,
@@ -34,6 +35,14 @@ function buildAuth(db: MongoDBDatabase) {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
       cookieCache: { enabled: true, maxAge: 5 * 60 },
+    },
+    // Google OAuth configuration
+    // Requires: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in environment
+    // Set these in your .env file or server environment configuration.
+    // Get values from Google Cloud Console > APIs & Services > Credentials.
+    google: {
+      clientId: env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET,
     },
     advanced: {
       useSecureCookies: isProduction,
@@ -74,7 +83,7 @@ function buildAuth(db: MongoDBDatabase) {
         },
       },
     },
-  });
+  };
 }
 
 type AuthInstance = ReturnType<typeof buildAuth>;
