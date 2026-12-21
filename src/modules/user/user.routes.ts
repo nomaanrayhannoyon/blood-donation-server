@@ -5,10 +5,12 @@ import { getMe, listDonors, updateMe } from "./user.controller.js";
 
 const router = Router();
 
-// Every profile route requires an authenticated, non-blocked user.
+// Public donor directory: only contact-safe fields are selected by the service.
+router.get("/donors", listDonors);
+
+// Profile routes require an authenticated, non-blocked user.
 router.use(authenticate);
 
-router.get("/donors", listDonors);
 router.get("/me", getMe);
 router.patch("/me", updateMe);
 

@@ -54,4 +54,5 @@ export const rateLimits = {
   chat: rateLimit({ windowMs: 60 * 1000, max: 20, label: "chat" }),
   checkout: rateLimit({ windowMs: 60 * 1000, max: 30, label: "checkout" }),
   verify: rateLimit({ windowMs: 60 * 1000, max: 20, label: "verify" }),
+  contact: rateLimit({ windowMs: 60 * 60 * 1000, max: 10, label: "contact" }),
 };

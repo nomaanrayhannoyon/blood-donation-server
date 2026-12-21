@@ -41,6 +41,7 @@ export function createApp() {
   app.use("/api/chat", rateLimits.chat);
   app.use("/api/funding/checkout", rateLimits.checkout);
   app.use("/api/funding/verify", rateLimits.verify);
+  app.use("/api/contact", rateLimits.contact);
   app.use("/api", routes);
 
   app.use(notFound);

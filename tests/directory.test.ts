@@ -61,16 +61,21 @@ after(async () => {
   if (mongo) await mongo.stop();
 });
 
-test("donor search requires authentication", async () => {
-  assert.equal((await get("/api/users/donors", false)).status, 401);
+test("donor search is public", async () => {
+  assert.equal((await get("/api/users/donors", false)).status, 200);
+});
+
+test("profile endpoints remain protected", async () => {
+  assert.equal((await get("/api/users/me", false)).status, 401);
+  assert.equal((await get("/api/users/me")).status, 200);
 });
 
 test("donor search filters by blood group, district and upazila", async () => {
-  const all = await get("/api/users/donors");
+  const all = await get("/api/users/donors", false);
   assert.equal(all.status, 200);
   assert.equal((all.json.data as { total: number }).total, 2, "only active donors are listed");
 
-  const filtered = await get("/api/users/donors?bloodGroup=O%2B&district=Dhaka&upazila=Dhamrai");
+  const filtered = await get("/api/users/donors?bloodGroup=O%2B&district=Dhaka&upazila=Dhamrai", false);
   const data = filtered.json.data as { total: number; items: Record<string, unknown>[] };
   assert.equal(data.total, 1);
   assert.equal(data.items[0].name, "Donor Dhaka");

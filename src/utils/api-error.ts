@@ -35,6 +35,10 @@ export class ApiError extends Error {
     return new ApiError(429, message);
   }
 
+  static gatewayTimeout(message = "External service timed out"): ApiError {
+    return new ApiError(504, message);
+  }
+
   static internal(message = "Internal server error"): ApiError {
     return new ApiError(500, message);
   }

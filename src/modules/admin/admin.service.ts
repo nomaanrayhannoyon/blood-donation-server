@@ -5,6 +5,7 @@ import { UserModel } from "../user/user.model.js";
 import * as userService from "../user/user.service.js";
 import type { UserRole, UserStatus } from "../user/user.types.js";
 import type { ListUsersQuery } from "../user/user.validation.js";
+import type { ChartPeriod } from "./admin.validation.js";
 
 export interface AdminStats {
   users: {
@@ -87,4 +88,45 @@ export function setRole(id: string, role: UserRole) {
 
 export function setStatus(id: string, status: UserStatus) {
   return userService.updateStatus(id, status);
+}
+
+export interface DonationChartPoint {
+  label: string;
+  count: number;
+}
+
+export interface DonationChart {
+  period: ChartPeriod;
+  points: DonationChartPoint[];
+}
+
+const CHART_DATE_FORMAT: Record<ChartPeriod, string> = {
+  daily: "%Y-%m-%d",
+  weekly: "%G-W%V",
+  monthly: "%Y-%m",
+};
+
+/** Group real donation-request documents by creation period (UTC). */
+export async function getDonationChart(period: ChartPeriod): Promise<DonationChart> {
+  const rows = await DonationRequestModel.aggregate<{ _id: string; count: number }>([
+    { $match: { createdAt: { $exists: true } } },
+    {
+      $group: {
+        _id: {
+          $dateToString: {
+            date: "$createdAt",
+            format: CHART_DATE_FORMAT[period],
+            timezone: "UTC",
+          },
+        },
+        count: { $sum: 1 },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ]);
+
+  return {
+    period,
+    points: rows.map((row) => ({ label: row._id, count: row.count })),
+  };
 }

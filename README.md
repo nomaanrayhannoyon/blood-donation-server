@@ -27,15 +27,15 @@ The MongoDB adapter reuses the Mongoose connection. Standalone MongoDB runs with
 
 ## API
 
-Public: `/api/health`, Better Auth `/api/auth/sign-up/email`, `/sign-in/email`, `/sign-out`, `/get-session`, `/ok`; `GET /api/donations`, `GET /api/funding`, `/api/funding/stats`.
+Public: `/api/health`, Better Auth `/api/auth/sign-up/email`, `/sign-in/email`, `/sign-out`, `/get-session`, `/ok`; `GET /api/donations`, `GET /api/users/donors`, `GET /api/funding`, `/api/funding/stats`, `POST /api/contact` (rate limited).
 
 Authenticated: `POST /api/auth/token`, `GET /api/auth/me`, `GET/PATCH /api/users/me`, `GET /api/users/donors`, donation `POST /`, `GET /mine`, `PATCH/DELETE /mine/:id`, `POST /:id/donate`, `GET /:id`, `POST /api/funding/checkout`, `POST /api/funding/verify`, `POST /api/chat`. Gateway callbacks (signature-verified): `POST /api/funding/success`, `/fail`, `/cancel`, `/ipn`.
 
-Admin: `/api/admin/stats`, `/api/admin/users`, `PATCH /api/admin/users/:id/role`, `/status`.
-Admin/Volunteer: `GET /api/donations/all`, `PATCH /api/donations/:id/status`.
+Admin: `/api/admin/stats`, `GET /api/admin/charts?period=daily|weekly|monthly`, `/api/admin/users`, `PATCH /api/admin/users/:id/role`, `/status`.
+Admin/Volunteer: `GET /api/donations/all`, `PATCH /api/donations/:id/status`, `GET /api/volunteer/stats`.
 
 All responses use `{ success: true, data }`; errors use `{ success: false, message, details? }`.
 
 ## Deployment
 
-Build with `npm run build`, then `npm start` behind a reverse proxy that terminates TLS. Set `NODE_ENV=production` for secure cookies and HSTS. Configure `CLIENT_URL` and `BETTER_AUTH_URL` to the deployed origins and add them to `trustedOrigins`. External services (SSLCommerz, OpenAI) are optional at startup but their endpoints return 503 if unconfigured. Rate limits apply to `/api/auth`, `/api/chat`, `/api/funding/checkout` and `/api/funding/verify`.
+Build with `npm run build`, then `npm start` behind a reverse proxy that terminates TLS. Set `NODE_ENV=production` for secure cookies and HSTS. Configure `CLIENT_URL` and `BETTER_AUTH_URL` to the deployed origins and add them to `trustedOrigins`. External services (SSLCommerz, OpenAI) are optional at startup but their endpoints return 503 if unconfigured. Rate limits apply to `/api/auth`, `/api/chat`, `/api/contact`, `/api/funding/checkout` and `/api/funding/verify`. Outbound SSLCommerz and OpenAI calls have an 8-second timeout and return 504 on timeout (502 on other network failures).

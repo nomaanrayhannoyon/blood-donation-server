@@ -1,5 +1,6 @@
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/api-error.js";
+import { fetchWithTimeout } from "../../utils/external-request.js";
 import type { ChatInput } from "./chat.validation.js";
 
 const SYSTEM_PROMPT = `You are VitalDrop's blood donation assistant. Answer only questions about blood donation using accurate, general guidance.
@@ -12,22 +13,25 @@ export async function askAssistant(input: ChatInput): Promise<string> {
     throw new ApiError(503, "AI assistant is not configured");
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: env.OPENAI_MODEL,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: input.message },
-      ],
-      temperature: 0.4,
-      max_tokens: 500,
-    }),
-  });
+  const response = await fetchWithTimeout(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: env.OPENAI_MODEL,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: input.message },
+        ],
+        temperature: 0.4,
+        max_tokens: 500,
+      }),
+    }
+  );
 
   const body = (await response.json()) as {
     choices?: { message?: { content?: string } }[];

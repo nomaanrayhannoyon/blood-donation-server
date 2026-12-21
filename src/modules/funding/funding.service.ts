@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/api-error.js";
+import { fetchWithTimeout } from "../../utils/external-request.js";
 import type { IUser } from "../user/user.types.js";
 import { FundingModel, type FundingDocument } from "./funding.model.js";
 import type { FundingStats, IFunding, PublicFunding } from "./funding.types.js";
@@ -167,11 +168,14 @@ export async function createCheckout(
     product_profile: "general",
   });
 
-  const response = await fetch(`${sslBaseUrl()}/gateway/payment/create`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
-  });
+  const response = await fetchWithTimeout(
+    `${sslBaseUrl()}/gateway/payment/create`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    }
+  );
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok || body.status !== "SUCCESS" || typeof body.GatewayPageURL !== "string") {
     funding.status = "failed";
@@ -234,7 +238,7 @@ export async function verifyPayment(
     store_passwd: env.SSLCOMMERZ_STORE_PASSWORD as string,
     format: "json",
   });
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${sslBaseUrl()}/gateway/payment/validate?${params.toString()}`
   );
   const body = (await response.json()) as Record<string, string>;

@@ -14,12 +14,14 @@ process.env.JWT_SECRET = "test-jwt-secret-at-least-32-chars-long";
 const baseUrl = "http://localhost:5500";
 type Mongoose = typeof import("mongoose").default;
 type UserModelType = typeof import("../src/modules/user/user.model.js").UserModel;
+type DonationRequestModelType = typeof import("../src/modules/donation/donation.model.js").DonationRequestModel;
 type Sign = typeof import("../src/modules/auth/jwt.js").signAccessToken;
 
 let mongo: MongoMemoryServer;
 let server: Server;
 let mongoose: Mongoose;
 let UserModel: UserModelType;
+let DonationRequestModel: DonationRequestModelType;
 let sign: Sign;
 let adminToken = "";
 let volunteerToken = "";
@@ -45,7 +47,7 @@ before(async () => {
   await mongoose.connect(process.env.MONGODB_URI as string);
   UserModel = (await import("../src/modules/user/user.model.js")).UserModel;
   sign = (await import("../src/modules/auth/jwt.js")).signAccessToken;
-  const { DonationRequestModel } = await import("../src/modules/donation/donation.model.js");
+  DonationRequestModel = (await import("../src/modules/donation/donation.model.js")).DonationRequestModel;
   const { FundingModel } = await import("../src/modules/funding/funding.model.js");
 
   const { createApp } = await import("../src/app.js");
@@ -125,4 +127,43 @@ test("admin and volunteer can list all requests, donors cannot", async () => {
     assert.equal(response.status, 200);
     assert.equal(((response.json.data as { total: number }).total), 1);
   }
+});
+
+test("donation charts aggregate real request creation dates", async () => {
+  const donor = await UserModel.findById(donorId);
+  assert.ok(donor);
+  const makeRequest = async (date: Date, suffix: string) => {
+    const request = await DonationRequestModel.create({
+      requester: { userId: donor._id, name: donor.name, email: donor.email, phone: null, bloodGroup: "O+" },
+      recipientName: `Trend ${suffix}`, district: "Dhaka", upazila: "Dhamrai", bloodGroup: "O+",
+      donationDate: new Date(Date.now() + 86400000), donationTime: "10:00", hospital: "Hospital",
+      address: "Dhaka Bangladesh", message: null, status: "pending",
+    });
+    await DonationRequestModel.collection.updateOne(
+      { _id: request._id },
+      { $set: { createdAt: date } }
+    );
+  };
+
+  await makeRequest(new Date("2025-01-15T10:00:00.000Z"), "jan");
+  await makeRequest(new Date("2025-02-20T10:00:00.000Z"), "feb");
+
+  const daily = await call("/api/admin/charts?period=daily", { token: adminToken });
+  assert.equal(daily.status, 200, daily.text);
+  const dailyPoints = (daily.json?.data as { points: { label: string; count: number }[] }).points;
+  assert.deepEqual(
+    dailyPoints.filter((point) => ["2025-01-15", "2025-02-20"].includes(point.label)),
+    [{ label: "2025-01-15", count: 1 }, { label: "2025-02-20", count: 1 }]
+  );
+
+  const monthly = await call("/api/admin/charts?period=monthly", { token: adminToken });
+  assert.equal(monthly.status, 200);
+  const monthlyPoints = (monthly.json?.data as { points: { label: string; count: number }[] }).points;
+  assert.deepEqual(
+    monthlyPoints.filter((point) => ["2025-01", "2025-02"].includes(point.label)),
+    [{ label: "2025-01", count: 1 }, { label: "2025-02", count: 1 }]
+  );
+
+  assert.equal((await call("/api/admin/charts?period=yearly", { token: adminToken })).status, 400);
+  assert.equal((await call("/api/admin/charts", { token: donorToken })).status, 403);
 });

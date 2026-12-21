@@ -8,9 +8,15 @@ import {
   setStatusSchema,
   userIdParamSchema,
 } from "../user/user.validation.js";
+import { chartPeriodSchema } from "./admin.validation.js";
 
 export const stats = asyncHandler(async (_req: Request, res: Response) => {
   res.status(200).json({ success: true, data: await adminService.getStats() });
+});
+
+export const charts = asyncHandler(async (req: Request, res: Response) => {
+  const { period } = chartPeriodSchema.parse(req.query);
+  res.status(200).json({ success: true, data: await adminService.getDonationChart(period) });
 });
 
 export const listUsers = asyncHandler(async (req: Request, res: Response) => {
