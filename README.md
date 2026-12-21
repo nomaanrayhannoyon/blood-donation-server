@@ -27,7 +27,7 @@ The MongoDB adapter reuses the Mongoose connection. Standalone MongoDB runs with
 
 ## API
 
-Public: `/api/health`, Better Auth `/api/auth/sign-up/email`, `/sign-in/email`, `/sign-out`, `/get-session`, `/ok`; `GET /api/donations`, `GET /api/users/donors`, `GET /api/funding`, `/api/funding/stats`, `POST /api/contact` (rate limited).
+Public: `/api/health`, `GET /api/stats` (aggregate homepage numbers), Better Auth `/api/auth/sign-up/email`, `/sign-in/email`, `/sign-out`, `/get-session`, `/ok`; `GET /api/donations`, `GET /api/users/donors`, `GET /api/funding`, `/api/funding/stats`, `POST /api/contact` (rate limited).
 
 Authenticated: `POST /api/auth/token`, `GET /api/auth/me`, `GET/PATCH /api/users/me`, `GET /api/users/donors`, donation `POST /`, `GET /mine`, `PATCH/DELETE /mine/:id`, `POST /:id/donate`, `GET /:id`, `POST /api/funding/checkout`, `POST /api/funding/verify`, `POST /api/chat`. Gateway callbacks (signature-verified): `POST /api/funding/success`, `/fail`, `/cancel`, `/ipn`.
 
