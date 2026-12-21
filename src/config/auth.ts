@@ -10,12 +10,25 @@ import { userAdditionalFields } from "../modules/user/user.auth-fields.js";
 import { UserModel } from "../modules/user/user.model.js";
 import { logger } from "../utils/logger.js";
 import { env, isProduction } from "./env.js";
-import type { BetterAuthOptions } from "better-auth";
 
 type MongoDBDatabase = NonNullable<typeof mongoose.connection.db>;
 
-function buildAuth(db: MongoDBDatabase): BetterAuthOptions {
-  return {
+let authInstance: ReturnType<typeof betterAuth> | null = null;
+
+/**
+ * Lazily created on first use so it can reuse Mongoose's live native MongoDB
+ * connection. Better Auth maps its `id` to `_id` and writes to the singular
+ * `user` collection — the same documents the Mongoose model reads.
+ */
+export function getAuth(): ReturnType<typeof betterAuth> {
+  if (authInstance) return authInstance;
+
+  const db = mongoose.connection.db;
+  if (!db) {
+    throw new Error("Better Auth requires an active MongoDB connection");
+  }
+
+  authInstance = betterAuth({
     appName: "VitalDrop",
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -83,31 +96,12 @@ function buildAuth(db: MongoDBDatabase): BetterAuthOptions {
         },
       },
     },
-  };
-}
+  });
 
-type AuthInstance = ReturnType<typeof buildAuth>;
-
-let instance: AuthInstance | null = null;
-
-/**
- * Lazily created on first use so it can reuse Mongoose's live native MongoDB
- * connection. Better Auth maps its `id` to `_id` and writes to the singular
- * `user` collection — the same documents the Mongoose model reads.
- */
-export function getAuth(): AuthInstance {
-  if (instance) return instance;
-
-  const db = mongoose.connection.db;
-  if (!db) {
-    throw new Error("Better Auth requires an active MongoDB connection");
-  }
-
-  instance = buildAuth(db);
-  return instance;
+  return authInstance;
 }
 
 /** Test helper: drop the cached instance so a fresh connection can be used. */
 export function resetAuth(): void {
-  instance = null;
+  authInstance = null;
 }
