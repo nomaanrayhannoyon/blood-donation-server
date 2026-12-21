@@ -7,6 +7,7 @@ import { env } from "./config/env.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFound } from "./middleware/not-found.js";
+import { rateLimits } from "./middleware/rate-limit.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { securityHeaders } from "./middleware/security-headers.js";
 import routes from "./routes/index.js";
@@ -26,6 +27,7 @@ export function createApp() {
   );
 
   // Own endpoints first: Better Auth's catch-all must not swallow /token or /me.
+  app.use("/api/auth", rateLimits.auth);
   app.use("/api/auth", authRoutes);
   // Better Auth handles /sign-up/email, /sign-in/email, /sign-out, /get-session, etc.
   // Mount before express.json() because it consumes the raw request stream.
@@ -35,6 +37,10 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
 
+  // Limit expensive or abuse-prone endpoints before they reach the routers.
+  app.use("/api/chat", rateLimits.chat);
+  app.use("/api/funding/checkout", rateLimits.checkout);
+  app.use("/api/funding/verify", rateLimits.verify);
   app.use("/api", routes);
 
   app.use(notFound);

@@ -1,7 +1,7 @@
 import type { Types } from "mongoose";
 
-export type FundingMethod = "stripe" | "sslcommerz";
-export type FundingStatus = "pending" | "completed" | "failed";
+export type FundingMethod = "sslcommerz";
+export type FundingStatus = "pending" | "completed" | "failed" | "canceled";
 
 export interface IFunding {
   _id: Types.ObjectId;
@@ -9,7 +9,7 @@ export interface IFunding {
   donorName: string;
   donorEmail: string;
   amount: number;
-  currency: string;
+  currency: "BDT";
   method: FundingMethod;
   status: FundingStatus;
   transactionId: string;
@@ -22,7 +22,7 @@ export interface PublicFunding {
   id: string;
   donorName: string;
   amount: number;
-  currency: string;
+  currency: "BDT";
   method: FundingMethod;
   status: FundingStatus;
   createdAt: Date;
@@ -32,5 +32,5 @@ export interface FundingStats {
   totalAmount: number;
   totalDonations: number;
   completedDonations: number;
-  currency: string;
+  currency: "BDT";
 }

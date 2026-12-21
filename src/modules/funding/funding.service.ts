@@ -3,13 +3,17 @@ import { createHash, randomUUID } from "node:crypto";
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/api-error.js";
 import type { IUser } from "../user/user.types.js";
-import { FundingModel } from "./funding.model.js";
+import { FundingModel, type FundingDocument } from "./funding.model.js";
 import type { FundingStats, IFunding, PublicFunding } from "./funding.types.js";
 import type {
   CreateFundingInput,
+  FailureCallbackInput,
+  IpnInput,
   ListFundingQuery,
   VerifyFundingInput,
 } from "./funding.validation.js";
+
+const CURRENCY = "BDT" as const;
 
 interface CheckoutResult {
   url: string;
@@ -21,41 +25,29 @@ function toPublic(funding: IFunding): PublicFunding {
     id: funding._id.toHexString(),
     donorName: funding.donorName,
     amount: funding.amount,
-    currency: funding.currency,
-    method: funding.method,
+    currency: CURRENCY,
+    method: "sslcommerz",
     status: funding.status,
     createdAt: funding.createdAt,
   };
 }
 
-async function stripeRequest(
-  path: string,
-  params?: URLSearchParams,
-  method: "GET" | "POST" = "POST"
-): Promise<Record<string, unknown>> {
-  const response = await fetch(`https://api.stripe.com/v1/${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: method === "POST" ? params?.toString() : undefined,
-  });
-  const body = (await response.json()) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new ApiError(502, `Stripe request failed: ${String(body.error ?? response.statusText)}`);
-  }
-  return body;
-}
-
 function sslBaseUrl(): string {
+  if (env.SSLCOMMERZ_API_URL) return env.SSLCOMMERZ_API_URL.replace(/\/+$/, "");
   return env.SSLCOMMERZ_IS_LIVE === "true"
-    ? "https://shop.com/api/v1"
-    : "https://sandbox.shop.com/api/v1";
+    ? "https://shop.sslcommerz.com/api/v1"
+    : "https://sandbox.sslcommerz.com/api/v1";
 }
 
+function requireGatewayConfig(): void {
+  if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
+    throw new ApiError(503, "SSLCommerz is not configured");
+  }
+}
+
+/** SSLCommerz verify_key: sha512(val_id+store_id+tran_id+amount+currency+status+store_passwd). */
 function sslHash(fields: Record<string, string>): string {
-  const keys = [
+  const ordered = [
     "val_id",
     "store_id",
     "tran_id",
@@ -63,11 +55,37 @@ function sslHash(fields: Record<string, string>): string {
     "currency",
     "status",
   ];
-  const value = keys
-    .filter((key) => fields[key] !== undefined)
-    .map((key) => fields[key])
-    .join("") + (env.SSLCOMMERZ_STORE_PASSWORD ?? "");
-  return createHash("sha512").update(value).digest("hex");
+  const payload =
+    ordered
+      .map((key) => fields[key] ?? "")
+      .join("") + (env.SSLCOMMERZ_STORE_PASSWORD ?? "");
+  return createHash("sha512").update(payload).digest("hex");
+}
+
+function assertSignature(fields: Record<string, string>): void {
+  const provided = fields.verify_key;
+  if (!provided) {
+    throw ApiError.badRequest("Missing payment signature");
+  }
+  if (provided.toLowerCase() !== sslHash(fields).toLowerCase()) {
+    throw ApiError.badRequest("Payment signature verification failed");
+  }
+}
+
+async function saveOnce(funding: FundingDocument): Promise<void> {
+  try {
+    await funding.save();
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      throw ApiError.conflict("Payment has already been processed");
+    }
+    throw error;
+  }
 }
 
 export async function listFunding(query: ListFundingQuery) {
@@ -104,7 +122,7 @@ export async function getFundingStats(): Promise<FundingStats> {
     totalAmount: result?.totalAmount ?? 0,
     totalDonations: result?.totalDonations ?? 0,
     completedDonations: result?.completedDonations ?? 0,
-    currency: "USD",
+    currency: CURRENCY,
   };
 }
 
@@ -112,56 +130,31 @@ export async function createCheckout(
   user: IUser,
   input: CreateFundingInput
 ): Promise<CheckoutResult> {
+  requireGatewayConfig();
+
   const transactionId = randomUUID();
-  const currency = input.method === "stripe" ? "USD" : "BDT";
   const funding = await FundingModel.create({
     userId: user._id,
     donorName: user.name,
     donorEmail: user.email,
     amount: input.amount,
-    currency,
-    method: input.method,
+    currency: CURRENCY,
+    method: "sslcommerz",
     status: "pending",
     transactionId,
   });
 
-  const successUrl = `${env.CLIENT_URL}/dashboard/funding?status=success&transaction_id=${transactionId}`;
-  const cancelUrl = `${env.CLIENT_URL}/dashboard/funding?status=cancelled`;
-
-  if (input.method === "stripe") {
-    if (!env.STRIPE_SECRET_KEY) throw new ApiError(503, "Stripe is not configured");
-    const params = new URLSearchParams({
-      mode: "payment",
-      "line_items[0][price_data][currency]": "usd",
-      "line_items[0][price_data][product_data][name]": "VitalDrop Donation",
-      "line_items[0][price_data][unit_amount]": String(Math.round(input.amount * 100)),
-      "line_items[0][quantity]": "1",
-      success_url: `${env.CLIENT_URL}/dashboard/funding?status=success&transaction_id=${transactionId}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: cancelUrl,
-      "metadata[transactionId]": transactionId,
-    });
-    const session = await stripeRequest("checkout/sessions", params);
-    if (typeof session.url !== "string" || typeof session.id !== "string") {
-      throw new ApiError(502, "Stripe did not return a checkout URL");
-    }
-    funding.gatewayReference = session.id;
-    await funding.save();
-    return { url: session.url, transactionId };
-  }
-
-  if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
-    throw new ApiError(503, "SSLCommerz is not configured");
-  }
+  const apiBase = `${env.BETTER_AUTH_URL.replace(/\/+$/, "")}/api/funding`;
   const params = new URLSearchParams({
-    store_id: env.SSLCOMMERZ_STORE_ID,
-    store_passwd: env.SSLCOMMERZ_STORE_PASSWORD,
+    store_id: env.SSLCOMMERZ_STORE_ID as string,
+    store_passwd: env.SSLCOMMERZ_STORE_PASSWORD as string,
     total_amount: input.amount.toFixed(2),
-    currency: "BDT",
+    currency: CURRENCY,
     tran_id: transactionId,
-    success_url: successUrl,
-    fail_url: `${env.CLIENT_URL}/dashboard/funding?status=failed`,
-    cancel_url: cancelUrl,
-    ipn_url: `${env.BETTER_AUTH_URL}/api/funding/ipn`,
+    success_url: `${apiBase}/success`,
+    fail_url: `${apiBase}/fail`,
+    cancel_url: `${apiBase}/cancel`,
+    ipn_url: `${apiBase}/ipn`,
     cus_name: user.name,
     cus_email: user.email,
     cus_phone: user.phone ?? "01700000000",
@@ -173,63 +166,170 @@ export async function createCheckout(
     product_category: "Donation",
     product_profile: "general",
   });
+
   const response = await fetch(`${sslBaseUrl()}/gateway/payment/create`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: params.toString(),
   });
   const body = (await response.json()) as Record<string, unknown>;
-  if (body.status !== "SUCCESS" || typeof body.GatewayPageURL !== "string") {
-    throw new ApiError(502, `SSLCommerz checkout failed: ${String(body.failedreason ?? "unknown error")}`);
+  if (!response.ok || body.status !== "SUCCESS" || typeof body.GatewayPageURL !== "string") {
+    funding.status = "failed";
+    await funding.save();
+    throw new ApiError(
+      502,
+      `SSLCommerz checkout failed: ${String(body.failedreason ?? "unknown error")}`
+    );
   }
-  await funding.save();
+  if (typeof body.sessionkey === "string") {
+    funding.gatewayReference = body.sessionkey;
+    await saveOnce(funding);
+  }
   return { url: body.GatewayPageURL, transactionId };
 }
 
-export async function verifyPayment(input: VerifyFundingInput) {
-  const transactionId = input.transactionId;
-  if (!transactionId) throw ApiError.badRequest("transactionId is required");
-  const funding = await FundingModel.findOne({ transactionId });
+/**
+ * Server-to-server validation of a successful SSLCommerz transaction.
+ * `currentUserId` is supplied only by the authenticated client endpoint;
+ * gateway callbacks call this without it after verifying their signature.
+ */
+export async function verifyPayment(
+  input: VerifyFundingInput,
+  currentUserId?: string
+): Promise<PublicFunding> {
+  requireGatewayConfig();
+
+  const funding = await FundingModel.findOne({ transactionId: input.tran_id });
   if (!funding) throw ApiError.notFound("Funding record not found");
 
-  if (input.method === "stripe") {
-    if (!env.STRIPE_SECRET_KEY) throw new ApiError(503, "Stripe is not configured");
-    const session = await stripeRequest(`checkout/sessions/${input.reference}`, undefined, "GET");
-    if (session.payment_status !== "paid") {
-      throw ApiError.badRequest("Payment has not completed");
-    }
-    const paidAmount = Number(session.amount_total) / 100;
-    if (Math.abs(paidAmount - funding.amount) > 0.01) {
-      throw ApiError.badRequest("Paid amount does not match the funding record");
-    }
-    funding.status = "completed";
-    funding.gatewayReference = input.reference;
-    await funding.save();
-    return toPublic(funding);
+  if (currentUserId && funding.userId.toString() !== currentUserId) {
+    throw ApiError.forbidden("This payment belongs to another user");
   }
 
-  if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
-    throw new ApiError(503, "SSLCommerz is not configured");
+  if (funding.status === "completed") {
+    if (funding.gatewayReference === input.val_id) return toPublic(funding);
+    throw ApiError.conflict("Payment has already been processed");
   }
+  if (funding.status === "failed" || funding.status === "canceled") {
+    throw ApiError.conflict(`Payment is already ${funding.status}`);
+  }
+
+  if (input.verify_key) {
+    assertSignature({
+      val_id: input.val_id,
+      store_id: env.SSLCOMMERZ_STORE_ID ?? "",
+      tran_id: input.tran_id,
+      total_amount:
+        input.amount !== undefined ? input.amount.toFixed(2) : funding.amount.toFixed(2),
+      currency: input.currency ?? CURRENCY,
+      status: input.status ?? "VALID",
+      verify_key: input.verify_key,
+    });
+  }
+
   const params = new URLSearchParams({
-    val_id: input.reference,
-    tran_id: transactionId,
-    store_id: env.SSLCOMMERZ_STORE_ID,
-    store_passwd: env.SSLCOMMERZ_STORE_PASSWORD,
+    val_id: input.val_id,
+    tran_id: funding.transactionId,
+    store_id: env.SSLCOMMERZ_STORE_ID as string,
+    store_passwd: env.SSLCOMMERZ_STORE_PASSWORD as string,
     format: "json",
   });
-  const response = await fetch(`${sslBaseUrl()}/gateway/payment/validate?${params.toString()}`);
+  const response = await fetch(
+    `${sslBaseUrl()}/gateway/payment/validate?${params.toString()}`
+  );
   const body = (await response.json()) as Record<string, string>;
-  if (body.status !== "VALID") throw ApiError.badRequest("SSLCommerz validation failed");
-  if (Number(body.total_amount) !== funding.amount) {
+  if (!response.ok || body.status !== "VALID") {
+    throw ApiError.badRequest("SSLCommerz validation failed");
+  }
+  if (body.tran_id !== funding.transactionId) {
+    throw ApiError.badRequest("Transaction id does not match the funding record");
+  }
+  if (Math.abs(Number(body.total_amount) - funding.amount) > 0.01) {
     throw ApiError.badRequest("Paid amount does not match the funding record");
   }
-  const expectedHash = sslHash(body);
-  if (body.verify_key && body.verify_key !== expectedHash) {
-    throw ApiError.badRequest("Payment signature verification failed");
+  if (String(body.currency ?? "").toUpperCase() !== CURRENCY) {
+    throw ApiError.badRequest("Payment currency must be BDT");
   }
+  if (body.verify_key) assertSignature(body);
+
   funding.status = "completed";
-  funding.gatewayReference = input.reference;
+  funding.gatewayReference = input.val_id;
+  await saveOnce(funding);
+  return toPublic(funding);
+}
+
+/** Verify the signed fail/cancel callback before changing a pending record. */
+function assertFailureCallback(input: FailureCallbackInput, funding: IFunding): void {
+  assertSignature({
+    val_id: input.val_id ?? "",
+    store_id: env.SSLCOMMERZ_STORE_ID ?? "",
+    tran_id: input.tran_id,
+    total_amount: (input.amount ?? funding.amount).toFixed(2),
+    currency: input.currency ?? CURRENCY,
+    status: input.status,
+    verify_key: input.verify_key,
+  });
+}
+
+export async function markFailed(input: FailureCallbackInput): Promise<PublicFunding> {
+  requireGatewayConfig();
+
+  const funding = await FundingModel.findOne({ transactionId: input.tran_id });
+  if (!funding) throw ApiError.notFound("Funding record not found");
+  if (funding.status === "completed") return toPublic(funding);
+  assertFailureCallback(input, funding);
+  if (input.amount !== undefined && Math.abs(input.amount - funding.amount) > 0.01) {
+    throw ApiError.badRequest("Amount does not match the funding record");
+  }
+  if (input.currency && input.currency.toUpperCase() !== CURRENCY) {
+    throw ApiError.badRequest("Payment currency must be BDT");
+  }
+  funding.status = "failed";
   await funding.save();
   return toPublic(funding);
+}
+
+export async function markCanceled(input: FailureCallbackInput): Promise<PublicFunding> {
+  requireGatewayConfig();
+
+  const funding = await FundingModel.findOne({ transactionId: input.tran_id });
+  if (!funding) throw ApiError.notFound("Funding record not found");
+  if (funding.status === "completed") return toPublic(funding);
+  assertFailureCallback(input, funding);
+  if (input.amount !== undefined && Math.abs(input.amount - funding.amount) > 0.01) {
+    throw ApiError.badRequest("Amount does not match the funding record");
+  }
+  if (input.currency && input.currency.toUpperCase() !== CURRENCY) {
+    throw ApiError.badRequest("Payment currency must be BDT");
+  }
+  funding.status = "canceled";
+  await funding.save();
+  return toPublic(funding);
+}
+
+/** IPN: verify signature before trusting fields, then perform server-side validation. */
+export async function handleIpn(input: IpnInput): Promise<PublicFunding> {
+  requireGatewayConfig();
+  assertSignature({
+    val_id: input.val_id,
+    store_id: env.SSLCOMMERZ_STORE_ID ?? "",
+    tran_id: input.tran_id,
+    total_amount: input.amount.toFixed(2),
+    currency: input.currency,
+    status: input.status,
+    verify_key: input.verify_key,
+  });
+
+  if (String(input.currency).toUpperCase() !== CURRENCY) {
+    throw ApiError.badRequest("Payment currency must be BDT");
+  }
+  const funding = await FundingModel.findOne({ transactionId: input.tran_id });
+  if (!funding) throw ApiError.notFound("Funding record not found");
+  if (Math.abs(input.amount - funding.amount) > 0.01) {
+    throw ApiError.badRequest("Amount does not match the funding record");
+  }
+  if (!["VALID", "VALIDATED"].includes(input.status.toUpperCase())) {
+    throw ApiError.badRequest("IPN status is not valid");
+  }
+  return verifyPayment({ val_id: input.val_id, tran_id: input.tran_id });
 }

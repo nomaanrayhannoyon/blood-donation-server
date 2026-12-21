@@ -74,7 +74,7 @@ before(async () => {
   });
   await FundingModel.create({
     userId: donor.user._id, donorName: donor.user.name, donorEmail: donor.user.email,
-    amount: 50, currency: "USD", method: "stripe", status: "completed", transactionId: "tx-admin-1",
+    amount: 50, currency: "BDT", method: "sslcommerz", status: "completed", transactionId: "tx-admin-1",
   });
 });
 

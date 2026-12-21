@@ -10,7 +10,7 @@ cp .env.example .env    # fill in real values
 npm run dev             # http://localhost:5000/api/health
 ```
 
-Required environment variables: `NODE_ENV`, `PORT`, `MONGODB_URI`, `CLIENT_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (≥32 chars), `JWT_SECRET` (≥32 chars). Optional integrations: `STRIPE_SECRET_KEY`, `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE`, `OPENAI_API_KEY`, `OPENAI_MODEL`.
+Required environment variables: `NODE_ENV`, `PORT`, `MONGODB_URI`, `CLIENT_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (≥32 chars), `JWT_SECRET` (≥32 chars). Optional integrations: `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE`, `SSLCOMMERZ_API_URL` (staging/tests only), `OPENAI_API_KEY`, `OPENAI_MODEL`.
 
 The MongoDB adapter reuses the Mongoose connection. Standalone MongoDB runs without transactions; use a replica set and pass the native client to `mongodbAdapter(db, { client })` if you need transactional writes.
 
@@ -29,7 +29,7 @@ The MongoDB adapter reuses the Mongoose connection. Standalone MongoDB runs with
 
 Public: `/api/health`, Better Auth `/api/auth/sign-up/email`, `/sign-in/email`, `/sign-out`, `/get-session`, `/ok`; `GET /api/donations`, `GET /api/funding`, `/api/funding/stats`.
 
-Authenticated: `POST /api/auth/token`, `GET /api/auth/me`, `GET/PATCH /api/users/me`, `GET /api/users/donors`, donation `POST /`, `GET /mine`, `PATCH/DELETE /mine/:id`, `POST /:id/donate`, `GET /:id`, `POST /api/funding/checkout`, `/api/funding/verify`, `POST /api/chat`.
+Authenticated: `POST /api/auth/token`, `GET /api/auth/me`, `GET/PATCH /api/users/me`, `GET /api/users/donors`, donation `POST /`, `GET /mine`, `PATCH/DELETE /mine/:id`, `POST /:id/donate`, `GET /:id`, `POST /api/funding/checkout`, `POST /api/funding/verify`, `POST /api/chat`. Gateway callbacks (signature-verified): `POST /api/funding/success`, `/fail`, `/cancel`, `/ipn`.
 
 Admin: `/api/admin/stats`, `/api/admin/users`, `PATCH /api/admin/users/:id/role`, `/status`.
 Admin/Volunteer: `GET /api/donations/all`, `PATCH /api/donations/:id/status`.
@@ -38,4 +38,4 @@ All responses use `{ success: true, data }`; errors use `{ success: false, messa
 
 ## Deployment
 
-Build with `npm run build`, then `npm start` behind a reverse proxy that terminates TLS. Set `NODE_ENV=production` for secure cookies and HSTS. Configure `CLIENT_URL` and `BETTER_AUTH_URL` to the deployed origins and add them to `trustedOrigins`. External services (Stripe, SSLCommerz, OpenAI) are optional at startup but their endpoints return 503 if unconfigured.
+Build with `npm run build`, then `npm start` behind a reverse proxy that terminates TLS. Set `NODE_ENV=production` for secure cookies and HSTS. Configure `CLIENT_URL` and `BETTER_AUTH_URL` to the deployed origins and add them to `trustedOrigins`. External services (SSLCommerz, OpenAI) are optional at startup but their endpoints return 503 if unconfigured. Rate limits apply to `/api/auth`, `/api/chat`, `/api/funding/checkout` and `/api/funding/verify`.
