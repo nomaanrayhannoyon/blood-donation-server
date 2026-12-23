@@ -19,3 +19,9 @@ npm-debug.log*
 # OS / editor files
 .DS_Store
 *.tsbuildinfo
+
+# Local debug dumps (never commit environment snapshots)
+env.txt
+myserver.env
+server-env.txt
+serverlog.txt

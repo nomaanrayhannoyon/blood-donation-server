@@ -43,3 +43,22 @@ test("health endpoint reports a connected database", async () => {
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.equal(response.headers.get("x-frame-options"), "DENY");
 });
+
+test("API returns 503 during a database outage instead of terminating", async () => {
+  await mongoose.disconnect();
+  try {
+    const health = await fetch("http://localhost:5700/api/health");
+    assert.equal(health.status, 200);
+    const healthBody = (await health.json()) as { status: string; database: string };
+    assert.equal(healthBody.status, "degraded");
+    assert.equal(healthBody.database, "disconnected");
+
+    const donors = await fetch("http://localhost:5700/api/users/donors");
+    assert.equal(donors.status, 503);
+    const body = (await donors.json()) as { success: boolean; message: string };
+    assert.equal(body.success, false);
+    assert.match(body.message, /Database unavailable/i);
+  } finally {
+    await mongoose.connect(process.env.MONGODB_URI as string);
+  }
+});

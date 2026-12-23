@@ -9,7 +9,7 @@ export async function createMessage(
   const saved = await ContactModel.create({
     name: input.name,
     email: input.email.toLowerCase(),
-    subject: input.subject ?? null,
+    subject: input.subject || null,
     message: input.message,
   });
   return {

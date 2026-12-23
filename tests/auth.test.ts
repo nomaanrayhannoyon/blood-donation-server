@@ -106,7 +106,13 @@ test("signup cannot set role or status; defaults are preserved", async () => {
     } as Record<string, unknown>,
   });
   assert.ok(response.status < 400, response.text);
-  donorCookie = cookieFrom(response);
+  // autoSignIn is disabled: a separate sign-in establishes the session.
+  const signIn = await request("/api/auth/sign-in/email", {
+    method: "POST",
+    body: { email: donor.email, password: donor.password },
+  });
+  assert.equal(signIn.status, 200, signIn.text);
+  donorCookie = cookieFrom(signIn);
   assert.ok(donorCookie.includes("vitaldrop.session_token"), donorCookie);
 
   const stored = await UserModel.findOne({ email: donor.email }).lean();
@@ -163,7 +169,12 @@ test("role-based authorization rejects donors and allows admins", async () => {
     body: volunteer,
   });
   assert.ok(signup.status < 400, signup.text);
-  volunteerCookie = cookieFrom(signup);
+  const volunteerSignIn = await request("/api/auth/sign-in/email", {
+    method: "POST",
+    body: { email: volunteer.email, password: volunteer.password },
+  });
+  assert.equal(volunteerSignIn.status, 200, volunteerSignIn.text);
+  volunteerCookie = cookieFrom(volunteerSignIn);
 
   const issued = await request("/api/auth/token", {
     method: "POST",

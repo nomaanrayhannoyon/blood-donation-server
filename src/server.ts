@@ -6,8 +6,6 @@ import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 
 async function bootstrap(): Promise<void> {
-  await connectDatabase();
-
   const app = createApp();
   const server = createServer(app);
 
@@ -16,6 +14,13 @@ async function bootstrap(): Promise<void> {
       `Server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
     );
     logger.info(`Health check: http://localhost:${env.PORT}/api/health`);
+  });
+
+  // Connect in the background so a transient MongoDB outage does not prevent
+  // the API from starting; /api/health and DB-aware routes report 503 until
+  // Mongoose connects (or reconnects automatically).
+  void connectDatabase().catch((error) => {
+    logger.error("Unexpected database startup error", error);
   });
 
   const shutdown = (signal: string): void => {

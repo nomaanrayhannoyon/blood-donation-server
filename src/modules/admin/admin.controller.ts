@@ -9,7 +9,6 @@ import {
   userIdParamSchema,
 } from "../user/user.validation.js";
 import { chartPeriodSchema } from "./admin.validation.js";
-
 export const stats = asyncHandler(async (_req: Request, res: Response) => {
   res.status(200).json({ success: true, data: await adminService.getStats() });
 });

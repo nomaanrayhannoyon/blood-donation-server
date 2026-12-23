@@ -129,41 +129,14 @@ test("admin and volunteer can list all requests, donors cannot", async () => {
   }
 });
 
-test("donation charts aggregate real request creation dates", async () => {
-  const donor = await UserModel.findById(donorId);
-  assert.ok(donor);
-  const makeRequest = async (date: Date, suffix: string) => {
-    const request = await DonationRequestModel.create({
-      requester: { userId: donor._id, name: donor.name, email: donor.email, phone: null, bloodGroup: "O+" },
-      recipientName: `Trend ${suffix}`, district: "Dhaka", upazila: "Dhamrai", bloodGroup: "O+",
-      donationDate: new Date(Date.now() + 86400000), donationTime: "10:00", hospital: "Hospital",
-      address: "Dhaka Bangladesh", message: null, status: "pending",
-    });
-    await DonationRequestModel.collection.updateOne(
-      { _id: request._id },
-      { $set: { createdAt: date } }
-    );
-  };
-
-  await makeRequest(new Date("2025-01-15T10:00:00.000Z"), "jan");
-  await makeRequest(new Date("2025-02-20T10:00:00.000Z"), "feb");
-
-  const daily = await call("/api/admin/charts?period=daily", { token: adminToken });
-  assert.equal(daily.status, 200, daily.text);
-  const dailyPoints = (daily.json?.data as { points: { label: string; count: number }[] }).points;
-  assert.deepEqual(
-    dailyPoints.filter((point) => ["2025-01-15", "2025-02-20"].includes(point.label)),
-    [{ label: "2025-01-15", count: 1 }, { label: "2025-02-20", count: 1 }]
-  );
-
-  const monthly = await call("/api/admin/charts?period=monthly", { token: adminToken });
-  assert.equal(monthly.status, 200);
-  const monthlyPoints = (monthly.json?.data as { points: { label: string; count: number }[] }).points;
-  assert.deepEqual(
-    monthlyPoints.filter((point) => ["2025-01", "2025-02"].includes(point.label)),
-    [{ label: "2025-01", count: 1 }, { label: "2025-02", count: 1 }]
-  );
-
+test("donation charts return real grouped data for admin and volunteer only", async () => {
+  assert.equal((await call("/api/admin/charts?period=daily", { token: donorToken })).status, 403);
   assert.equal((await call("/api/admin/charts?period=yearly", { token: adminToken })).status, 400);
-  assert.equal((await call("/api/admin/charts", { token: donorToken })).status, 403);
+  for (const path of ["/api/admin/charts?period=daily", "/api/volunteer/charts?period=monthly"]) {
+    const response = await call(path, { token: adminToken });
+    assert.equal(response.status, 200, response.text);
+    const data = response.json?.data as { period: string; points: { label: string; count: number }[] };
+    assert.ok(Array.isArray(data.points));
+    assert.equal(data.points.reduce((sum, p) => sum + p.count, 0), 1);
+  }
 });

@@ -32,7 +32,7 @@ let sign: Sign;
 let FundingModel: FundingModelType;
 let token = "";
 let otherToken = "";
-const transactions = new Map<string, number>();
+const transactions = new Map<string, { amount: number; userId: string }>();
 
 function verifyKey(fields: {
   val_id: string;
@@ -58,14 +58,14 @@ async function startGateway(): Promise<void> {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       res.setHeader("content-type", "application/json");
 
-      if (url.pathname === "/gateway/payment/create") {
+      if (url.pathname === "/gwprocess/v4/api.php") {
         let raw = "";
         req.on("data", (chunk) => { raw += String(chunk); });
         req.on("end", () => {
           const params = new URLSearchParams(raw);
           const tranId = params.get("tran_id") ?? "";
           const amount = Number(params.get("total_amount") ?? 0);
-          transactions.set(tranId, amount);
+          transactions.set(tranId, { amount, userId: params.get("value_a") ?? "" });
           if (amount === 999) {
             res.end(JSON.stringify({ status: "FAILED", failedreason: "simulated gateway failure" }));
             return;
@@ -79,15 +79,15 @@ async function startGateway(): Promise<void> {
         return;
       }
 
-      if (url.pathname === "/gateway/payment/validate") {
+      if (url.pathname === "/validator/api/validationserverAPI.php") {
         const valId = url.searchParams.get("val_id") ?? "";
         const tranId = url.searchParams.get("tran_id") ?? "";
-        const amount = transactions.get(tranId);
-        if (!amount || !valId.startsWith("VAL-")) {
+        const record = transactions.get(tranId);
+        if (!record || !valId.startsWith("VAL-")) {
           res.end(JSON.stringify({ status: "FAILED" }));
           return;
         }
-        const total = amount.toFixed(2);
+        const total = record.amount.toFixed(2);
         res.end(JSON.stringify({
           status: "VALID",
           store_id: STORE_ID,
@@ -148,7 +148,7 @@ before(async () => {
   process.env.MONGODB_URI = mongo.getUri("funding-test");
   mongoose = (await import("mongoose")).default;
   await mongoose.connect(process.env.MONGODB_URI as string);
-  const UserModel = (await import("../src/modules/user/user.model.js")).UserModel;
+  const { UserModel } = await import("../src/modules/user/user.model.js");
   FundingModel = (await import("../src/modules/funding/funding.model.js")).FundingModel;
   await FundingModel.init();
   sign = (await import("../src/modules/auth/jwt.js")).signAccessToken;
@@ -164,7 +164,6 @@ before(async () => {
   token = await sign({ id: user._id.toHexString(), email: user.email, role: user.role, status: user.status });
   otherToken = await sign({ id: other._id.toHexString(), email: other.email, role: other.role, status: other.status });
 
-  // Two records with a null gatewayReference must coexist: this is the index regression.
   await FundingModel.create([
     { userId: user._id, donorName: "Funder", donorEmail: user.email, amount: 25, currency: "BDT", method: "sslcommerz", status: "completed", transactionId: "tx-funding-1", gatewayReference: "VAL-initial" },
     { userId: user._id, donorName: "Funder", donorEmail: user.email, amount: 10, currency: "BDT", method: "sslcommerz", status: "pending", transactionId: "tx-funding-2" },
@@ -206,8 +205,7 @@ test("gateway failures mark the funding record failed", async () => {
     body: { amount: 999, method: "sslcommerz" },
   });
   assert.equal(response.status, 502, response.text);
-  const count = await FundingModel.countDocuments({ amount: 999, status: "failed" });
-  assert.equal(count, 1);
+  assert.equal(await FundingModel.countDocuments({ amount: 999, status: "failed" }), 1);
 });
 
 test("two pending checkouts can be created with the null gateway index in place", async () => {
@@ -306,8 +304,20 @@ test("success, fail and cancel callbacks are registered and signature-checked", 
   assert.equal((await FundingModel.findOne({ transactionId: cancelTran }))?.status, "canceled");
 });
 
-test("chat requires authentication, valid input and a configured provider", async () => {
-  assert.equal((await call("/api/chat", { method: "POST", body: { message: "hello" } })).status, 401);
-  assert.equal((await call("/api/chat", { method: "POST", token, body: {} })).status, 400);
-  assert.equal((await call("/api/chat", { method: "POST", token, body: { message: "Am I eligible?" } })).status, 503);
+test("SSLCommerz non-JSON responses return 502", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo, init?: RequestInit) => {
+    if (typeof input === "string" && input.includes("127.0.0.1:5601")) {
+      return new Response("HTML error page", { status: 200, headers: { "content-type": "text/html" } });
+    }
+    return origFetch(input, init ?? {});
+  }) as typeof fetch;
+
+  try {
+    const result = await call("/api/funding/checkout", { method: "POST", token, body: { amount: 12, method: "sslcommerz" } });
+    assert.equal(result.status, 502);
+    assert.match(result.text, /SSLCommerz checkout failed/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

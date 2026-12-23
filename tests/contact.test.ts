@@ -65,6 +65,20 @@ test("contact form accepts a valid message and persists it", async () => {
   assert.equal(saved.subject, "Donation question");
 });
 
+test("contact form accepts an empty optional subject", async () => {
+  const response = await post({
+    name: "No Subject",
+    email: "nosubject@example.com",
+    subject: "",
+    message: "This message deliberately omits the optional subject.",
+  });
+  assert.equal(response.status, 201, JSON.stringify(response.json));
+  const saved = await ContactModel.findById(
+    (response.json.data as { id: string }).id
+  ).lean();
+  assert.equal(saved?.subject, null);
+});
+
 test("contact form rejects invalid input and unknown fields", async () => {
   assert.equal((await post({ name: "J", email: "bad", message: "short" })).status, 400);
   assert.equal((await post({ name: "Jane", email: "jane@example.com", message: "Long enough message", role: "admin" })).status, 400);

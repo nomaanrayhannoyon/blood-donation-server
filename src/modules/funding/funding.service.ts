@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/api-error.js";
-import { fetchWithTimeout } from "../../utils/external-request.js";
+import { fetchWithTimeout, readJsonResponse } from "../../utils/external-request.js";
 import type { IUser } from "../user/user.types.js";
 import { FundingModel, type FundingDocument } from "./funding.model.js";
 import type { FundingStats, IFunding, PublicFunding } from "./funding.types.js";
@@ -36,8 +36,17 @@ function toPublic(funding: IFunding): PublicFunding {
 function sslBaseUrl(): string {
   if (env.SSLCOMMERZ_API_URL) return env.SSLCOMMERZ_API_URL.replace(/\/+$/, "");
   return env.SSLCOMMERZ_IS_LIVE === "true"
-    ? "https://shop.sslcommerz.com/api/v1"
-    : "https://sandbox.sslcommerz.com/api/v1";
+    ? "https://secure.sslcommerz.com"
+    : "https://sandbox.sslcommerz.com";
+}
+
+/** Official SSLCommerz v4 session creation and validation endpoints. */
+function sslCreateUrl(): string {
+  return `${sslBaseUrl()}/gwprocess/v4/api.php`;
+}
+
+function sslValidateUrl(): string {
+  return `${sslBaseUrl()}/validator/api/validationserverAPI.php`;
 }
 
 function requireGatewayConfig(): void {
@@ -166,17 +175,18 @@ export async function createCheckout(
     product_name: "VitalDrop Donation",
     product_category: "Donation",
     product_profile: "general",
+    value_a: user._id.toHexString(),
   });
 
   const response = await fetchWithTimeout(
-    `${sslBaseUrl()}/gateway/payment/create`,
+    sslCreateUrl(),
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
     }
   );
-  const body = (await response.json()) as Record<string, unknown>;
+  const body = (await readJsonResponse(response, "SSLCommerz checkout failed: unknown error")) as Record<string, unknown>;
   if (!response.ok || body.status !== "SUCCESS" || typeof body.GatewayPageURL !== "string") {
     funding.status = "failed";
     await funding.save();
@@ -238,28 +248,45 @@ export async function verifyPayment(
     store_passwd: env.SSLCOMMERZ_STORE_PASSWORD as string,
     format: "json",
   });
-  const response = await fetchWithTimeout(
-    `${sslBaseUrl()}/gateway/payment/validate?${params.toString()}`
-  );
-  const body = (await response.json()) as Record<string, string>;
+  const response = await fetchWithTimeout(`${sslValidateUrl()}?${params.toString()}`);
+  const body = (await readJsonResponse(response, "SSLCommerz validation failed")) as Record<string, string>;
   if (!response.ok || body.status !== "VALID") {
     throw ApiError.badRequest("SSLCommerz validation failed");
   }
-  if (body.tran_id !== funding.transactionId) {
-    throw ApiError.badRequest("Transaction id does not match the funding record");
+  if (body.tran_id !== funding.transactionId || body.val_id !== input.val_id) {
+    throw ApiError.badRequest("Transaction details do not match the funding record");
   }
-  if (Math.abs(Number(body.total_amount) - funding.amount) > 0.01) {
+  const validatedAmount = Number(body.total_amount ?? body.amount);
+  if (!Number.isFinite(validatedAmount) || Math.abs(validatedAmount - funding.amount) > 0.01) {
     throw ApiError.badRequest("Paid amount does not match the funding record");
   }
   if (String(body.currency ?? "").toUpperCase() !== CURRENCY) {
     throw ApiError.badRequest("Payment currency must be BDT");
   }
-  if (body.verify_key) assertSignature(body);
+  if (body.verify_key) {
+    assertSignature({
+      ...body,
+      total_amount: validatedAmount.toFixed(2),
+      currency: CURRENCY,
+      status: body.status,
+    });
+  }
 
-  funding.status = "completed";
-  funding.gatewayReference = input.val_id;
-  await saveOnce(funding);
-  return toPublic(funding);
+  // Atomic conditional update prevents a second concurrent callback from
+  // completing the same pending record twice.
+  const updated = await FundingModel.findOneAndUpdate(
+    { _id: funding._id, status: "pending" },
+    { $set: { status: "completed", gatewayReference: input.val_id } },
+    { returnDocument: "after" }
+  );
+  if (!updated) {
+    const fresh = await FundingModel.findById(funding._id);
+    if (fresh?.status === "completed" && fresh.gatewayReference === input.val_id) {
+      return toPublic(fresh);
+    }
+    throw ApiError.conflict("Payment has already been processed");
+  }
+  return toPublic(updated);
 }
 
 /** Verify the signed fail/cancel callback before changing a pending record. */

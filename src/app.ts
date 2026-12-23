@@ -3,6 +3,7 @@ import express from "express";
 import { toNodeHandler } from "better-auth/node";
 
 import { getAuth } from "./config/auth.js";
+import { isDatabaseConnected } from "./config/database.js";
 import { env } from "./config/env.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { errorHandler } from "./middleware/error-handler.js";
@@ -19,24 +20,48 @@ export function createApp() {
   app.use(securityHeaders);
   app.use(
     cors({
-      origin: env.CLIENT_URL,
+      origin: env.CLIENT_ORIGINS,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
     })
   );
 
+  // Attach request logging before Better Auth so sign-in/sign-up/session calls
+  // appear in backend logs too (this middleware does not consume the body).
+  app.use(requestLogger);
+
   // Own endpoints first: Better Auth's catch-all must not swallow /token or /me.
   app.use("/api/auth", rateLimits.auth);
   app.use("/api/auth", authRoutes);
-  // Better Auth handles /sign-up/email, /sign-in/email, /sign-out, /get-session,
-  // and /google/callback. Express 5 requires a named wildcard; `/*splat` matches
-  // nested sub-routes while `/*` throws a path-to-regexp error at startup.
-  app.all("/api/auth/*", toNodeHandler(getAuth()));
 
-  app.use(express.json({ limit: "1mb" }));
+  // Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
+  // of letting Better Auth surface a confusing 422 or the browser report a
+  // generic "Network request failed" because the API process exited.
+  app.use("/api", (req, res, next) => {
+    if (req.path === "/health" || isDatabaseConnected()) {
+      next();
+      return;
+    }
+    res.status(503).json({
+      success: false,
+      message: "Database unavailable. Please retry shortly.",
+    });
+  });
+  // Better Auth handles /sign-up/email, /sign-in/email, /sign-out and /get-session.
+  // Express 5 requires a named wildcard; `/*splat` matches
+  // nested sub-routes while `/*` throws a path-to-regexp error at startup.
+  // Resolve the Better Auth handler lazily: the HTTP server can start before
+  // MongoDB connects, and the DB guard above ensures getAuth() is only called
+  // once a live connection exists.
+  app.all("/api/auth/*splat", (req, res, next) => {
+    void toNodeHandler(getAuth())(req, res).catch(next);
+  });
+
+  // Base64 avatar uploads (~6.7 MB for a 5 MB image) need a larger JSON limit;
+  // the upload service enforces the actual 5 MB image size check.
+  app.use(express.json({ limit: "8mb" }));
   app.use(express.urlencoded({ extended: true }));
-  app.use(requestLogger);
 
   // Limit expensive or abuse-prone endpoints before they reach the routers.
   app.use("/api/chat", rateLimits.chat);

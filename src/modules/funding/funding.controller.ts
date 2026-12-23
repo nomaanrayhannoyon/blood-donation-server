@@ -16,7 +16,6 @@ import {
 interface CallbackFields {
   tran_id?: string;
   val_id?: string;
-  verify_key?: string;
 }
 
 function redirect(res: Response, status: string, fields: CallbackFields = {}): void {
@@ -24,7 +23,6 @@ function redirect(res: Response, status: string, fields: CallbackFields = {}): v
   const query = new URLSearchParams({ status });
   if (fields.tran_id) query.set("tran_id", fields.tran_id);
   if (fields.val_id) query.set("val_id", fields.val_id);
-  if (fields.verify_key) query.set("verify_key", fields.verify_key);
   res.redirect(`${base}/dashboard/funding?${query.toString()}`);
 }
 

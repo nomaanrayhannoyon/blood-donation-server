@@ -50,6 +50,14 @@ export function errorHandler(
     return;
   }
 
+  if (err && typeof err === "object" && "type" in err && err.type === "entity.too.large") {
+    res.status(413).json({
+      success: false,
+      message: "Request body too large. Images must be smaller than 5 MB",
+    });
+    return;
+  }
+
   logger.error("Unhandled error", err);
   res.status(500).json({
     success: false,
