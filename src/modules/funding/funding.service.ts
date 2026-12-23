@@ -229,12 +229,12 @@ export async function verifyPayment(
   }
 
   if (input.verify_key) {
+    const amountForSig = input.amount !== undefined ? input.amount.toFixed(2) : funding.amount.toFixed(2);
     assertSignature({
       val_id: input.val_id,
       store_id: env.SSLCOMMERZ_STORE_ID ?? "",
       tran_id: input.tran_id,
-      total_amount:
-        input.amount !== undefined ? input.amount.toFixed(2) : funding.amount.toFixed(2),
+      total_amount: amountForSig,
       currency: input.currency ?? CURRENCY,
       status: input.status ?? "VALID",
       verify_key: input.verify_key,
@@ -256,7 +256,8 @@ export async function verifyPayment(
   if (body.tran_id !== funding.transactionId || body.val_id !== input.val_id) {
     throw ApiError.badRequest("Transaction details do not match the funding record");
   }
-  const validatedAmount = Number(body.total_amount ?? body.amount);
+  const rawAmount = body.total_amount ?? body.amount;
+  const validatedAmount = rawAmount != null ? Number(rawAmount) : funding.amount;
   if (!Number.isFinite(validatedAmount) || Math.abs(validatedAmount - funding.amount) > 0.01) {
     throw ApiError.badRequest("Paid amount does not match the funding record");
   }
@@ -309,7 +310,8 @@ export async function markFailed(input: FailureCallbackInput): Promise<PublicFun
   if (!funding) throw ApiError.notFound("Funding record not found");
   if (funding.status === "completed") return toPublic(funding);
   assertFailureCallback(input, funding);
-  if (input.amount !== undefined && Math.abs(input.amount - funding.amount) > 0.01) {
+  const amountCheck = input.amount !== undefined ? Math.abs(input.amount - funding.amount) > 0.01 : false;
+  if (amountCheck) {
     throw ApiError.badRequest("Amount does not match the funding record");
   }
   if (input.currency && input.currency.toUpperCase() !== CURRENCY) {
@@ -327,7 +329,8 @@ export async function markCanceled(input: FailureCallbackInput): Promise<PublicF
   if (!funding) throw ApiError.notFound("Funding record not found");
   if (funding.status === "completed") return toPublic(funding);
   assertFailureCallback(input, funding);
-  if (input.amount !== undefined && Math.abs(input.amount - funding.amount) > 0.01) {
+  const amountCheck = input.amount !== undefined ? Math.abs(input.amount - funding.amount) > 0.01 : false;
+  if (amountCheck) {
     throw ApiError.badRequest("Amount does not match the funding record");
   }
   if (input.currency && input.currency.toUpperCase() !== CURRENCY) {
