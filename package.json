@@ -11,7 +11,8 @@
     "start": "node dist/server.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts"
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "promote:role": "tsx scripts/promote-role.ts"
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.30",
