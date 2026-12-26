@@ -28,6 +28,7 @@ const isoDateSchema = z.coerce
 const baseProfileSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   image: z.string().trim().url("Invalid avatar URL").nullable().optional(),
+  avatar: z.string().trim().url("Invalid avatar URL").nullable().optional(),
   phone: z
     .string()
     .trim()
@@ -40,47 +41,82 @@ const baseProfileSchema = z.object({
   dateOfBirth: isoDateSchema.nullable().optional(),
 });
 
-export const updateProfileSchema = baseProfileSchema.transform(
-  // $ExpectedState: { name?: string; image?: string | null; phone?: string | null; bloodGroup?: string | null; district?: string | null; upazila?: string | null; dateOfBirth?: Date | null }
-  (input) => {
-    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+export const updateProfileSchema = baseProfileSchema
+  .strict()
+  .transform(
+    // $ExpectedState: { name?: string; image?: string | null; avatar?: string | null; phone?: string | null; bloodGroup?: string | null; district?: string | null; upazila?: string | null; dateOfBirth?: Date | null }
+    (input) => {
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        return input;
+      }
+      const record = input as Record<string, unknown>;
+      // `avatar` is the public alias for Better Auth's `image` field.
+      if ("avatar" in record && "image" in record) return input;
+      if ("avatar" in record) {
+        const { avatar, ...rest } = record;
+        // If avatar is a valid string, map it to image; otherwise set image to null
+        if (typeof avatar === "string" && avatar.trim().length > 0) {
+          return { ...rest, image: avatar };
+        }
+        return { ...rest, image: null };
+      }
+      // No avatar field provided; keep input as-is (image may be null/undefined)
+      // Validate district
+      if (record.district != null && !isValidDistrict(record.district as string)) {
+        throw new z.ZodError([
+          {
+            path: ["district"],
+            code: "custom",
+            message: "Unknown district",
+          },
+        ]);
+      }
+      // Validate upazila: requires district, and must belong to that district
+      if (record.upazila) {
+        if (!record.district) {
+          throw new z.ZodError([
+            {
+              path: ["upazila"],
+              code: "custom",
+              message: "District is required when upazila is provided",
+            },
+          ]);
+        }
+        if (!isValidUpazilaForDistrict(record.upazila as string, record.district as string)) {
+          throw new z.ZodError([
+            {
+              path: ["upazila"],
+              code: "custom",
+              message: "Upazila does not belong to the selected district",
+            },
+          ]);
+        }
+      }
+      // Validate date of birth is not in the future
+      if (record.dateOfBirth) {
+        const dob = new Date(record.dateOfBirth as string);
+        if (Number.isNaN(dob.getTime())) {
+          throw new z.ZodError([
+            {
+              path: ["dateOfBirth"],
+              code: "custom",
+              message: "Invalid date of birth",
+            },
+          ]);
+        }
+        if (dob.getTime() > Date.now()) {
+          throw new z.ZodError([
+            {
+              path: ["dateOfBirth"],
+              code: "custom",
+              message: "Date of birth cannot be in the future",
+            },
+          ]);
+        }
+      }
       return input;
     }
-    const record = input as Record<string, unknown>;
-    // `avatar` is the public alias for Better Auth's `image` field.
-    if ("avatar" in record && "image" in record) return input;
-    if ("avatar" in record) {
-      const { avatar, ...rest } = record;
-      // If avatar is a valid string, map it to image; otherwise set image to null
-      if (typeof avatar === "string" && avatar.trim().length > 0) {
-        return { ...rest, image: avatar };
-      }
-      return { ...rest, image: null };
-    }
-    // No avatar field provided; keep input as-is (image may be null/undefined)
-    // Validate district
-    if (record.district != null && !isValidDistrict(record.district as string)) {
-      throw new Error("Unknown district");
-    }
-    // Validate upazila if district is provided
-    if (record.district && record.upazila) {
-      if (!isValidUpazilaForDistrict(record.upazila as string, record.district as string)) {
-        throw new Error("Upazila does not belong to the selected district");
-      }
-    }
-    // Validate date of birth is not in the future
-    if (record.dateOfBirth) {
-      const dob = new Date(record.dateOfBirth as string);
-      if (Number.isNaN(dob.getTime())) {
-        throw new Error("Invalid date of birth");
-      }
-      if (dob.getTime() > Date.now()) {
-        throw new Error("Date of birth cannot be in the future");
-      }
-    }
-    return input;
-  }
-);
+  );
 
 export const listDonorsQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),

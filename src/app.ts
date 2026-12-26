@@ -12,7 +12,6 @@ import { rateLimits } from "./middleware/rate-limit.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { securityHeaders } from "./middleware/security-headers.js";
 import routes from "./routes/index.js";
-import app from "./server.js";
 
 export function createApp() {
   const app = express();
@@ -71,6 +70,16 @@ export function createApp() {
   app.use("/api/contact", rateLimits.contact);
   app.use("/api", routes);
 
+  // Root health endpoint: deployed API URL should return status
+  app.get("/", (_req, res) => {
+    res.json({
+      success: true,
+      message: "VitalDrop API is running",
+      apiBase: "/api",
+      health: "/api/health",
+    });
+  });
+
   // Secure fallback for unmatched routes in production
   app.use((req, res) => {
     if (req.path.startsWith("/api")) {
@@ -85,4 +94,4 @@ export function createApp() {
 
   return app;
 }
-export default app;
+export default createApp();
