@@ -12,6 +12,7 @@ import { rateLimits } from "./middleware/rate-limit.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { securityHeaders } from "./middleware/security-headers.js";
 import routes from "./routes/index.js";
+import app from "./server.js";
 
 export function createApp() {
   const app = express();
@@ -70,8 +71,18 @@ export function createApp() {
   app.use("/api/contact", rateLimits.contact);
   app.use("/api", routes);
 
+  // Secure fallback for unmatched routes in production
+  app.use((req, res) => {
+    if (req.path.startsWith("/api")) {
+      res.status(404).json({ success: false, message: "API endpoint not found" });
+    } else {
+      res.status(404).send("Not found");
+    }
+  });
+
   app.use(notFound);
   app.use(errorHandler);
 
   return app;
 }
+export default app;

@@ -10,7 +10,10 @@ function imageBBUrl(): string {
 }
 
 /** Uploads a validated base64 data URL to ImageBB using the server-side key. */
-export async function uploadAvatar(dataUrl: string): Promise<{ url: string }> {
+export async function uploadAvatar(dataUrl: string | null): Promise<{ url: string | null }> {
+  if (dataUrl === null || dataUrl === undefined) {
+    return { url: null };
+  }
   if (!env.IMGBB_API_KEY) {
     throw new ApiError(503, "Image upload is not configured");
   }

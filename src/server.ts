@@ -1,14 +1,24 @@
-import { createServer } from "node:http";
-
 import { createApp } from "./app.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import { createServer } from "node:http";
 import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 
-async function bootstrap(): Promise<void> {
-  const app = createApp();
-  const server = createServer(app);
+// Build the Express app once (cold start optimization).
+// Vercel serverless: export the app as handler; traditional Node: listen on port.
+const app = createApp();
 
+// Connect to MongoDB in all environments (Vercel or traditional Node).
+// It runs in the background so it doesn't block the function startup.
+void connectDatabase().catch((error) => {
+  logger.error("Unexpected database startup error", error);
+});
+
+// In development mode, start a traditional local server.
+// In production (including Vercel serverless), the Express app is exported
+// as the handler; Vercel manages the runtime and routing.
+if (env.NODE_ENV !== "production") {
+  const server = createServer(app);
   server.listen(env.PORT, () => {
     logger.info(
       `Server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
@@ -16,15 +26,8 @@ async function bootstrap(): Promise<void> {
     logger.info(`Health check: http://localhost:${env.PORT}/api/health`);
   });
 
-  // Connect in the background so a transient MongoDB outage does not prevent
-  // the API from starting; /api/health and DB-aware routes report 503 until
-  // Mongoose connects (or reconnects automatically).
-  void connectDatabase().catch((error) => {
-    logger.error("Unexpected database startup error", error);
-  });
-
   const shutdown = (signal: string): void => {
-    logger.info(`${signal} received, shutting down`);
+    logger.info(`${signal} received, shutting down}`);
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);
@@ -35,4 +38,6 @@ async function bootstrap(): Promise<void> {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-void bootstrap();
+// Export the Express app as the default for Vercel serverless functions.
+// In traditional Node environments, this can be used with createServer as needed.
+export default app;

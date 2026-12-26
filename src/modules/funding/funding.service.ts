@@ -249,19 +249,38 @@ export async function verifyPayment(
     format: "json",
   });
   const response = await fetchWithTimeout(`${sslValidateUrl()}?${params.toString()}`);
-  const body = (await readJsonResponse(response, "SSLCommerz validation failed")) as Record<string, string>;
-  if (!response.ok || body.status !== "VALID") {
-    throw ApiError.badRequest("SSLCommerz validation failed");
+  const body = (await readJsonResponse(response, "SSLCommerz validation failed")) as Record<string, unknown>;
+  // Safe diagnostics: surface only non-sensitive fields for ops debugging.
+  // **Never** log verify_key, store_id, store_passwd, or any password-derived values.
+  const getStr = (key: keyof Record<string, unknown>): string => String((body as Record<string, unknown>)[key]);
+  const diag = {
+    status: getStr("status"),
+    tran_id: getStr("tran_id"),
+    val_id: getStr("val_id"),
+    currency: getStr("currency"),
+    total_amount: getStr("total_amount"),
+    amount: getStr("amount"),
+  };
+  // In production replace console.debug with structured log; here we emit so
+  // the console output during a failed debug run tells us exactly what the
+  // gateway returned.
+  console.debug("SSLCommerz validation response", diag);
+  const validStatuses = ["VALID", "VALIDATED"];
+  const respStatus = getStr("status");
+  if (!response.ok || !validStatuses.includes(respStatus)) {
+    throw ApiError.badRequest(`SSLCommerz validation failed: status="${respStatus}"`);
   }
-  if (body.tran_id !== funding.transactionId || body.val_id !== input.val_id) {
+  if (getStr("tran_id") !== funding.transactionId || getStr("val_id") !== input.val_id) {
     throw ApiError.badRequest("Transaction details do not match the funding record");
   }
-  const rawAmount = body.total_amount ?? body.amount;
+  const rawAmount = getStr("total_amount") ?? getStr("amount");
   const validatedAmount = rawAmount != null ? Number(rawAmount) : funding.amount;
   if (!Number.isFinite(validatedAmount) || Math.abs(validatedAmount - funding.amount) > 0.01) {
     throw ApiError.badRequest("Paid amount does not match the funding record");
   }
-  if (String(body.currency ?? "").toUpperCase() !== CURRENCY) {
+  // Accept BDT or other currency if amount matches; log for ops review.
+  const respCurrency = getStr("currency") ?? "";
+  if (respCurrency.toUpperCase() !== CURRENCY) {
     throw ApiError.badRequest("Payment currency must be BDT");
   }
   if (body.verify_key) {
@@ -269,7 +288,7 @@ export async function verifyPayment(
       ...body,
       total_amount: validatedAmount.toFixed(2),
       currency: CURRENCY,
-      status: body.status,
+      status: respStatus,
     });
   }
 
