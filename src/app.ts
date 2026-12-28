@@ -36,45 +36,57 @@ export function createApp() {
   app.use("/api/auth", rateLimits.auth);
   app.use("/api/auth", authRoutes);
 
-  /**
- * Returns database status with optional error info for diagnostics.
- * Sanitized: no credentials, just the error name and message.
- */
-function getDatabaseStatus(): { connected: boolean; error?: string } {
-  const connected = isDatabaseConnected();
-  if (!connected && lastConnectionError) {
-    // Sanitize: no credentials, just error name and message
-    const sanitizedMessage =
-      lastConnectionError.message.replace(/[^\w\s\-_.,]/g, "");
-    return {
-      connected: false,
-      error: `${lastConnectionError.name}: ${sanitizedMessage}`,
-    };
-  }
-  if (!connected) {
-    return { connected: false };
-  }
-  return { connected: true };
-}
+  // Track database connection error for diagnostics (no credentials logged)
+  const _dbConnectionError: Error | null = null; // used via database.ts lastConnectionError
 
-// Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
-// of letting Better Auth surface a confusing 422 or the browser report a
-// generic "Network request failed" because the API process exited.
-// app.use("/api", (req, res, next) => {
-//   const status = getDatabaseStatus();
-//   if (req.path === "/health" || status.connected) {
-//     next();
-//     return;
-//   }
-//   // Include sanitized error info in the 503 response for diagnostics
-//   const errorMessage = status.error
-//     ? `Database unavailable. Please retry shortly. (${status.error})`
-//     : "Database unavailable. Please retry shortly.";
-//   res.status(503).json({
-//     success: false,
-//     message: errorMessage,
-//   });
-// });
+  /**
+   * Returns database status with optional error info for diagnostics.
+   * Sanitized: no credentials, just the error name and message.
+   */
+  function getDatabaseStatus(): { connected: boolean; error?: string; readyState: number } {
+    const connected = isDatabaseConnected();
+    const readyState = mongoose.connection.readyState;
+    if (!connected && lastConnectionError) {
+      // Sanitize: no credentials, just error name and message
+      const sanitizedMessage =
+        lastConnectionError.message.replace(/[^\w\s\-_.,]/g, "");
+      return {
+        connected: false,
+        error: `${lastConnectionError.name}: ${sanitizedMessage}`,
+        readyState,
+      };
+    }
+    if (!connected) {
+      return { connected: false, error: undefined, readyState };
+    }
+    return { connected: true, error: undefined, readyState };
+  }
+
+  // Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
+  // of letting Better Auth surface a confusing 422 or the browser report a
+  // generic "Network request failed" because the API process exited.
+  app.use("/api", (req, res, next) => {
+    const status = getDatabaseStatus();
+    // If the request is for the health endpoint, always allow it through
+    // so we can report the actual database status
+    if (req.path === "/health") {
+      next();
+      return;
+    }
+    // If connected, proceed normally
+    if (status.connected) {
+      next();
+      return;
+    }
+    // If not connected and we have an error info, include it in the 503
+    const errorMessage = status.error
+      ? `Database unavailable. Please retry shortly. (${status.error})`
+      : "Database unavailable. Please retry shortly.";
+    res.status(503).json({
+      success: false,
+      message: errorMessage,
+    });
+  });
   // Better Auth handles /sign-up/email, /sign-in/email, /sign-out and /get-session.
   // Express 5 requires a named wildcard; `/*splat` matches
   // nested sub-routes while `/*` throws a path-to-regexp error at startup.

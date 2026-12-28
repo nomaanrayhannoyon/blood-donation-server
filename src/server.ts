@@ -8,10 +8,9 @@ import { logger } from "./utils/logger.js";
 // Vercel serverless: export the app as handler; traditional Node: listen on port.
 const app = createApp();
 
-// Connect to MongoDB and wait for it to complete.
-// In Vercel serverless, this ensures the DB connection is established
-// before the app starts serving requests. In traditional Node, it also
-// ensures we don't start serving before MongoDB is ready.
+// Connect to MongoDB in all environments (Vercel or traditional Node).
+// It runs in the background so it doesn't block the function startup.
+// We use a promise that persists across invocations so we don't keep re-connecting.
 let dbConnectionPromise: Promise<void> | null = null;
 
 async function initializeDatabase(): Promise<void> {

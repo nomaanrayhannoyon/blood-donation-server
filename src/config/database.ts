@@ -30,10 +30,15 @@ export async function connectDatabase(): Promise<void> {
       if (mongoose.connection.readyState === 1) {
         logger.info("Using cached MongoDB connection");
         return;
+      } else {
+        // Connection is stale; clear it and create a new one
+        logger.warn("Cached MongoDB connection is stale, reconnecting...");
+        mongoPromise = null;
       }
     } catch {
       // Connection is stale; fall through to create a new one below
-      logger.warn("Cached MongoDB connection is stale, reconnecting...");
+      logger.warn("Cached MongoDB connection check failed, reconnecting...");
+      mongoPromise = null;
     }
   }
 
@@ -41,6 +46,8 @@ export async function connectDatabase(): Promise<void> {
 
   // Capture error for diagnostics (no credentials) outside the async scope
   // (error is caught and stored in lastConnectionError directly in the catch block below)
+  let caughtError: unknown = null;
+
   mongoPromise = (async function attemptConnect(): Promise<mongoose.Mongoose> {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       try {
@@ -55,6 +62,7 @@ export async function connectDatabase(): Promise<void> {
         return connection;
       } catch (error) {
         logger.error(`MongoDB connection attempt ${attempt}/${MAX_ATTEMPTS} failed`, error);
+        caughtError = error;
         if (attempt < MAX_ATTEMPTS) await sleep(RETRY_DELAY_MS);
         // If this is the last attempt, re-throw to allow graceful degradation
         if (attempt === MAX_ATTEMPTS) {
@@ -70,7 +78,7 @@ export async function connectDatabase(): Promise<void> {
   } catch (error) {
     // Capture sanitized error for diagnostics (no credentials)
     // Store the raw error for lastConnectionError; app.ts will sanitize it
-    lastConnectionError = error instanceof Error ? error : new Error(String(error));
+    lastConnectionError = caughtError instanceof Error ? caughtError : new Error(String(caughtError));
     logger.error("MongoDB connection failed", lastConnectionError);
     // Clear the promise so future calls can retry
     mongoPromise = null;
