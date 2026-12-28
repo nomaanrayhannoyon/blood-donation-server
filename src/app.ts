@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { toNodeHandler } from "better-auth/node";
+import mongoose from "mongoose";
 
 import { getAuth } from "./config/auth.js";
 import { isDatabaseConnected, lastConnectionError, connectDatabase } from "./config/database.js";
@@ -98,12 +99,15 @@ app.use("/api", (req, res, next) => {
 
   // Root health endpoint: deployed API URL should return status
   app.get("/api/health", async (_req, res) => {
+    // Get current mongoose readyState (1=connected, 0=disconnected, etc.)
+    const readyState = mongoose.connection.readyState;
+
     let database = "disconnected";
     let status = "degraded";
-    let error: string | undefined;
+    let error: string | null = null;
 
     // If not connected, explicitly attempt to connect for diagnostics
-    if (!isDatabaseConnected()) {
+    if (readyState !== 1) {
       try {
         await connectDatabase();
       } catch (err) {
@@ -125,10 +129,8 @@ app.use("/api", (req, res, next) => {
       status = "ok";
     }
 
-    // If still degraded and we have an error, include it
-    if (status === "degraded" && error) {
-      // error already set above
-    }
+    // If still degraded/database disconnected, error must be included (string or null)
+    // Sanitized: no credentials, just error name and message
 
     res.json({
       success: true,
@@ -136,7 +138,8 @@ app.use("/api", (req, res, next) => {
       apiBase: "/api",
       status,
       database,
-      error,
+      error, // always included: string when degraded/null when connected
+      readyState, // number: 1=connected, 0=disconnected, etc.
     });
   });
 
