@@ -60,21 +60,21 @@ function getDatabaseStatus(): { connected: boolean; error?: string } {
 // Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
 // of letting Better Auth surface a confusing 422 or the browser report a
 // generic "Network request failed" because the API process exited.
-app.use("/api", (req, res, next) => {
-  const status = getDatabaseStatus();
-  if (req.path === "/health" || status.connected) {
-    next();
-    return;
-  }
-  // Include sanitized error info in the 503 response for diagnostics
-  const errorMessage = status.error
-    ? `Database unavailable. Please retry shortly. (${status.error})`
-    : "Database unavailable. Please retry shortly.";
-  res.status(503).json({
-    success: false,
-    message: errorMessage,
-  });
-});
+// app.use("/api", (req, res, next) => {
+//   const status = getDatabaseStatus();
+//   if (req.path === "/health" || status.connected) {
+//     next();
+//     return;
+//   }
+//   // Include sanitized error info in the 503 response for diagnostics
+//   const errorMessage = status.error
+//     ? `Database unavailable. Please retry shortly. (${status.error})`
+//     : "Database unavailable. Please retry shortly.";
+//   res.status(503).json({
+//     success: false,
+//     message: errorMessage,
+//   });
+// });
   // Better Auth handles /sign-up/email, /sign-in/email, /sign-out and /get-session.
   // Express 5 requires a named wildcard; `/*splat` matches
   // nested sub-routes while `/*` throws a path-to-regexp error at startup.
