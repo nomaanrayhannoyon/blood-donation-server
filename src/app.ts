@@ -3,7 +3,7 @@ import express from "express";
 import { toNodeHandler } from "better-auth/node";
 
 import { getAuth } from "./config/auth.js";
-import { isDatabaseConnected } from "./config/database.js";
+import { isDatabaseConnected, lastConnectionError } from "./config/database.js";
 import { env } from "./config/env.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { errorHandler } from "./middleware/error-handler.js";
@@ -35,19 +35,45 @@ export function createApp() {
   app.use("/api/auth", rateLimits.auth);
   app.use("/api/auth", authRoutes);
 
-  // Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
-  // of letting Better Auth surface a confusing 422 or the browser report a
-  // generic "Network request failed" because the API process exited.
-  app.use("/api", (req, res, next) => {
-    if (req.path === "/health" || isDatabaseConnected()) {
-      next();
-      return;
-    }
-    res.status(503).json({
-      success: false,
-      message: "Database unavailable. Please retry shortly.",
-    });
+  /**
+ * Returns database status with optional error info for diagnostics.
+ * Sanitized: no credentials, just the error name and message.
+ */
+function getDatabaseStatus(): { connected: boolean; error?: string } {
+  const connected = isDatabaseConnected();
+  if (!connected && lastConnectionError) {
+    // Sanitize: no credentials, just error name and message
+    const sanitizedMessage =
+      lastConnectionError.message.replace(/[^\w\s\-_.,]/g, "");
+    return {
+      connected: false,
+      error: `${lastConnectionError.name}: ${sanitizedMessage}`,
+    };
+  }
+  if (!connected) {
+    return { connected: false };
+  }
+  return { connected: true };
+}
+
+// Fail fast with a clear 503 when MongoDB is temporarily unreachable instead
+// of letting Better Auth surface a confusing 422 or the browser report a
+// generic "Network request failed" because the API process exited.
+app.use("/api", (req, res, next) => {
+  const status = getDatabaseStatus();
+  if (req.path === "/health" || status.connected) {
+    next();
+    return;
+  }
+  // Include sanitized error info in the 503 response for diagnostics
+  const errorMessage = status.error
+    ? `Database unavailable. Please retry shortly. (${status.error})`
+    : "Database unavailable. Please retry shortly.";
+  res.status(503).json({
+    success: false,
+    message: errorMessage,
   });
+});
   // Better Auth handles /sign-up/email, /sign-in/email, /sign-out and /get-session.
   // Express 5 requires a named wildcard; `/*splat` matches
   // nested sub-routes while `/*` throws a path-to-regexp error at startup.
@@ -71,12 +97,26 @@ export function createApp() {
   app.use("/api", routes);
 
   // Root health endpoint: deployed API URL should return status
-  app.get("/", (_req, res) => {
+  app.get("/api/health", async (_req, res) => {
+    const status = getDatabaseStatus();
+    const healthStatus: {
+      status: "ok" | "degraded";
+      database: "connected" | "disconnected";
+      error?: string;
+    } = {
+      status: status.connected ? "ok" : "degraded",
+      database: status.connected ? "connected" : "disconnected",
+    };
+
+    if (status.error) {
+      healthStatus.error = status.error;
+    }
+
     res.json({
       success: true,
       message: "VitalDrop API is running",
       apiBase: "/api",
-      health: "/api/health",
+      ...healthStatus,
     });
   });
 

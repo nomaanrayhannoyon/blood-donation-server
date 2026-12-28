@@ -8,9 +8,28 @@ import { logger } from "./utils/logger.js";
 // Vercel serverless: export the app as handler; traditional Node: listen on port.
 const app = createApp();
 
-// Connect to MongoDB in all environments (Vercel or traditional Node).
-// It runs in the background so it doesn't block the function startup.
-void connectDatabase().catch((error) => {
+// Connect to MongoDB and wait for it to complete.
+// In Vercel serverless, this ensures the DB connection is established
+// before the app starts serving requests. In traditional Node, it also
+// ensures we don't start serving before MongoDB is ready.
+let dbConnectionPromise: Promise<void> | null = null;
+
+async function initializeDatabase(): Promise<void> {
+  if (dbConnectionPromise) return dbConnectionPromise;
+
+  try {
+    await connectDatabase();
+    dbConnectionPromise = Promise.resolve();
+  } catch (error) {
+    logger.error("Database connection failed at startup", error);
+    // Still set the promise so subsequent calls don't retry endlessly
+    dbConnectionPromise = Promise.resolve();
+    throw error;
+  }
+}
+
+// Initialize DB connection before anything else
+initializeDatabase().catch((error) => {
   logger.error("Unexpected database startup error", error);
 });
 

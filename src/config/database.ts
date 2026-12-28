@@ -10,6 +10,7 @@ const RETRY_DELAY_MS = 2_000;
 // Vercel cold starts create fresh processes, so we use a global to persist
 // the connection object and avoid reconnecting on every function invocation.
 let mongoPromise: Promise<mongoose.Mongoose> | null = null;
+export let lastConnectionError: Error | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -65,7 +66,9 @@ export async function connectDatabase(): Promise<void> {
   try {
     await mongoPromise;
   } catch (error) {
-    logger.error("MongoDB connection failed", error);
+    // Capture sanitized error for diagnostics (no credentials)
+    lastConnectionError = error instanceof Error ? error : new Error(String(error));
+    logger.error("MongoDB connection failed", lastConnectionError);
     // Clear the promise so future calls can retry
     mongoPromise = null;
     throw error;
