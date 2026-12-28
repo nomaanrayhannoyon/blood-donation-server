@@ -120,6 +120,17 @@ app.use("/api", (req, res, next) => {
     });
   });
 
+  // Root API endpoint: return simple JSON status so the Vercel root URL
+  // does not show "Not found". Clients should use /api/health for full status.
+  app.get("/", (_req, res) => {
+    res.json({
+      success: true,
+      message: "VitalDrop API is running",
+      apiBase: "/api",
+      health: "/api/health",
+    });
+  });
+
   // Secure fallback for unmatched routes in production
   app.use((req, res) => {
     if (req.path.startsWith("/api")) {

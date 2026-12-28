@@ -1,0 +1,5 @@
+{
+  "framework": "express",
+  "functionMemory": "256MB",
+  "maxDuration": 30
+}
