@@ -3,7 +3,7 @@ import express from "express";
 import { toNodeHandler } from "better-auth/node";
 
 import { getAuth } from "./config/auth.js";
-import { isDatabaseConnected, lastConnectionError } from "./config/database.js";
+import { isDatabaseConnected, lastConnectionError, connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import { errorHandler } from "./middleware/error-handler.js";
@@ -98,25 +98,45 @@ app.use("/api", (req, res, next) => {
 
   // Root health endpoint: deployed API URL should return status
   app.get("/api/health", async (_req, res) => {
-    const status = getDatabaseStatus();
-    const healthStatus: {
-      status: "ok" | "degraded";
-      database: "connected" | "disconnected";
-      error?: string;
-    } = {
-      status: status.connected ? "ok" : "degraded",
-      database: status.connected ? "connected" : "disconnected",
-    };
+    let database = "disconnected";
+    let status = "degraded";
+    let error: string | undefined;
 
-    if (status.error) {
-      healthStatus.error = status.error;
+    // If not connected, explicitly attempt to connect for diagnostics
+    if (!isDatabaseConnected()) {
+      try {
+        await connectDatabase();
+      } catch (err) {
+        // Sanitize error: strip credentials, keep message only
+        const sanitizedMessage =
+          err instanceof Error ? err.message.replace(/[^\w\s\-_.,;:]/g, "") : String(err).replace(/[^\w\s\-_.,;:]/g, "");
+        error = err instanceof Error ? `${err.name}: ${sanitizedMessage}` : String(err);
+        database = "disconnected";
+        status = "degraded";
+        // Log to Vercel Logs for operator visibility
+        console.error("MongoDB connection error in /api/health:", error);
+      }
+    }
+
+    // Re-check status after attempted connection
+    const connected = isDatabaseConnected();
+    if (connected) {
+      database = "connected";
+      status = "ok";
+    }
+
+    // If still degraded and we have an error, include it
+    if (status === "degraded" && error) {
+      // error already set above
     }
 
     res.json({
       success: true,
       message: "VitalDrop API is running",
       apiBase: "/api",
-      ...healthStatus,
+      status,
+      database,
+      error,
     });
   });
 

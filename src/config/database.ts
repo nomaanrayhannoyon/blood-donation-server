@@ -39,6 +39,8 @@ export async function connectDatabase(): Promise<void> {
 
   mongoose.set("strictQuery", true);
 
+  // Capture error for diagnostics (no credentials) outside the async scope
+  // (error is caught and stored in lastConnectionError directly in the catch block below)
   mongoPromise = (async function attemptConnect(): Promise<mongoose.Mongoose> {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       try {
@@ -67,6 +69,7 @@ export async function connectDatabase(): Promise<void> {
     await mongoPromise;
   } catch (error) {
     // Capture sanitized error for diagnostics (no credentials)
+    // Store the raw error for lastConnectionError; app.ts will sanitize it
     lastConnectionError = error instanceof Error ? error : new Error(String(error));
     logger.error("MongoDB connection failed", lastConnectionError);
     // Clear the promise so future calls can retry
